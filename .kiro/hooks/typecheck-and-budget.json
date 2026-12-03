@@ -1,0 +1,28 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "typecheck-on-ts-save",
+      "description": "Type-check TypeScript sources after the agent saves a file under src/.",
+      "trigger": "PostFileSave",
+      "matcher": "src/.*\\.ts$",
+      "action": {
+        "type": "command",
+        "command": "npx tsc --noEmit"
+      },
+      "timeout": 30,
+      "enabled": true
+    },
+    {
+      "name": "guard-bundle-config",
+      "description": "Keep the single-file bundle under 1 MiB when dependencies or Vite config change.",
+      "trigger": "PostFileSave",
+      "matcher": "(package\\.json|vite\\.config\\.ts)$",
+      "action": {
+        "type": "agent",
+        "prompt": "A dependency or Vite config file changed. Verify that no heavy UI framework or external CDN font was added, run `npm run build && node scripts/check-bundle-size.mjs`, and confirm dist/index.html remains strictly under 1,048,576 bytes."
+      },
+      "enabled": true
+    }
+  ]
+}

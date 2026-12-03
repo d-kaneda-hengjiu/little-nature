@@ -1,0 +1,541 @@
+{
+  "pbtResults": {
+    "2.4 Write property test for finite heights in `tests/pbt/terrain.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796336039071
+    },
+    "2.5 Write property test for determinism in `tests/pbt/terrain.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796336079355
+    },
+    "2.6 Write property test for creek-carve monotonicity in `tests/pbt/terrain.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796336122615
+    },
+    "2.7 Write property test for bounded carve in `tests/pbt/terrain.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796336162930
+    },
+    "2.8 Write property test for channel below shore in `tests/pbt/terrain.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796336206294
+    },
+    "2.9 Write property test for vegetation clearance in `tests/pbt/terrain.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796336261019
+    },
+    "2.10 Write property test for distance consistency in `tests/pbt/terrain.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796336303638
+    }
+  },
+  "executionHistory": {
+    "1. Scaffold the project and build tooling": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335434804
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335441755
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335590439
+      }
+    ],
+    "2.1 Implement the seeded PRNG in `src/math/prng.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335434847
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335594473
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335961794
+      }
+    ],
+    "2.2 Implement the heightfield in `src/math/terrainHeight.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335434870
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335595157
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335962303
+      }
+    ],
+    "2.3 Write unit tests for the PRNG in `tests/pbt/prng.pbt.test.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335434897
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335966422
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336050636
+      }
+    ],
+    "2.4 Write property test for finite heights in `tests/pbt/terrain.pbt.test.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335434922
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335967086
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336051342
+      }
+    ],
+    "2.5 Write property test for determinism in `tests/pbt/terrain.pbt.test.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335434946
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336055276
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336088239
+      }
+    ],
+    "2.6 Write property test for creek-carve monotonicity in `tests/pbt/terrain.pbt.test.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335434970
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336092070
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336133729
+      }
+    ],
+    "2.7 Write property test for bounded carve in `tests/pbt/terrain.pbt.test.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335434992
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336138535
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336171912
+      }
+    ],
+    "2.8 Write property test for channel below shore in `tests/pbt/terrain.pbt.test.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435015
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336175666
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336216494
+      }
+    ],
+    "2.9 Write property test for vegetation clearance in `tests/pbt/terrain.pbt.test.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435038
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336220273
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336271112
+      }
+    ],
+    "2.10 Write property test for distance consistency in `tests/pbt/terrain.pbt.test.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435059
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336274795
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336313091
+      }
+    ],
+    "3. Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435086
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336317159
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336435815
+      }
+    ],
+    "4.1 Define shared types in `src/scene/types.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435112
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336439787
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336498473
+      }
+    ],
+    "4.2 Implement `src/scene/renderer.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435133
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336503705
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336639582
+      }
+    ],
+    "4.3 Implement `src/scene/skyLighting.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435165
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336503738
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336639770
+      }
+    ],
+    "4.4 Implement `src/scene/terrainMesh.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435189
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336504427
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336640191
+      }
+    ],
+    "4.5 Implement `src/scene/creekWater.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435212
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336504941
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336640594
+      }
+    ],
+    "4.6 Write unit tests for `resolveQuality` in `tests/unit/renderer.test.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435234
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336645417
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336728457
+      }
+    ],
+    "4.7 Write unit tests for the terrain mesh in `tests/unit/terrainMesh.test.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435259
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336646443
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336729377
+      }
+    ],
+    "4.8 Write unit tests for the creek water in `tests/unit/creekWater.test.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435282
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336646937
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336730218
+      }
+    ],
+    "5. Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435305
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336733888
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336793385
+      }
+    ],
+    "6.1 Implement boot, the animation loop, and the `window.__app` contract": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435329
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336797404
+      },
+      {
+        "executionId": "4a48ab7f-f942-44f8-9f2f-0f39fda4dd06",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336905414
+      },
+      {
+        "executionId": "4a48ab7f-f942-44f8-9f2f-0f39fda4dd06",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796337109035
+      }
+    ],
+    "6.2 Add context-loss handling and the one-way auto downgrade": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435353
+      },
+      {
+        "executionId": "4a48ab7f-f942-44f8-9f2f-0f39fda4dd06",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796337113787
+      },
+      {
+        "executionId": "7d8e2c42-8bcb-4115-aaec-d68ddee3e06c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796337401349
+      },
+      {
+        "executionId": "7d8e2c42-8bcb-4115-aaec-d68ddee3e06c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796337501618
+      }
+    ],
+    "6.3 Write the headless smoke test `scripts/verify-webgl.mjs`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435384
+      },
+      {
+        "executionId": "7d8e2c42-8bcb-4115-aaec-d68ddee3e06c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796337505947
+      },
+      {
+        "executionId": "752b13be-2478-4be8-a7d2-8104351f789f",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796337685670
+      },
+      {
+        "executionId": "752b13be-2478-4be8-a7d2-8104351f789f",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796337816182
+      }
+    ],
+    "7.1 Implement `scripts/check-bundle-size.mjs`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435416
+      },
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336798023
+      },
+      {
+        "executionId": "4a48ab7f-f942-44f8-9f2f-0f39fda4dd06",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336905948
+      },
+      {
+        "executionId": "4a48ab7f-f942-44f8-9f2f-0f39fda4dd06",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796337109547
+      }
+    ],
+    "7.2 Write unit tests for `checkBundle` in `tests/unit/checkBundleSize.test.ts`": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435440
+      },
+      {
+        "executionId": "4a48ab7f-f942-44f8-9f2f-0f39fda4dd06",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796337114442
+      },
+      {
+        "executionId": "6b11419d-e0cd-4984-a3b9-19f442fc7675",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796337307563
+      }
+    ],
+    "8. Final checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796335435459
+      },
+      {
+        "executionId": "752b13be-2478-4be8-a7d2-8104351f789f",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796337820288
+      },
+      {
+        "executionId": "752b13be-2478-4be8-a7d2-8104351f789f",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796337860700
+      }
+    ],
+    "2. Implement the pure heightfield math": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336313125
+      }
+    ],
+    "4. Implement the Three.js scene builders": [
+      {
+        "executionId": "0bb41d85-cb3c-445e-b010-3623a2f3cfa2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796336730248
+      }
+    ],
+    "7. Implement the single-file bundle checker": [
+      {
+        "executionId": "6b11419d-e0cd-4984-a3b9-19f442fc7675",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796337307596
+      }
+    ],
+    "6. Wire the orchestrator in `src/main.ts`": [
+      {
+        "executionId": "752b13be-2478-4be8-a7d2-8104351f789f",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796337816224
+      }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "run-pbt-on-math-save",
+      "description": "Run property-based tests whenever a pure math module is saved.",
+      "trigger": "PostFileSave",
+      "matcher": "src/math/.*\\.ts$",
+      "action": {
+        "type": "command",
+        "command": "npx vitest run tests/pbt --passWithNoTests"
+      },
+      "timeout": 45,
+      "enabled": true
+    }
+  ]
+}

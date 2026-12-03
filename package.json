@@ -1,0 +1,26 @@
+{
+  "name": "little-nature",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test:pbt": "vitest --run tests/pbt",
+    "test": "vitest --run",
+    "build": "vite build",
+    "check:size": "node scripts/check-bundle-size.mjs",
+    "verify:webgl": "npm run build && node scripts/verify-webgl.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "fast-check": "^4.11.0",
+    "playwright": "^1.65.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  }
+}
