@@ -1,10 +1,26 @@
 import { PerspectiveCamera, Scene, type WebGLRenderer } from 'three';
-import { cxOf, terrainH } from './math/terrainHeight';
+import { CORRIDOR_BOOT } from './math/cameraCorridor';
+import { buildAmbientFauna } from './scene/ambientFauna';
 import { buildCreekWater } from './scene/creekWater';
+import { buildInstancedGrass } from './scene/instancedGrass';
+import { createProceduralTextures } from './scene/proceduralTextures';
 import { createRenderer, MAX_PIXEL_RATIO, resolveQuality } from './scene/renderer';
 import { buildSkyLighting } from './scene/skyLighting';
 import { buildTerrain } from './scene/terrainMesh';
-import type { AppContract, Metrics, QualityMode, ResolvedQuality } from './scene/types';
+import { buildTreesFoliage } from './scene/treesFoliage';
+import {
+  once,
+  type AppContract,
+  type FaunaHandle,
+  type GrassHandle,
+  type Metrics,
+  type ProceduralTextures,
+  type QualityMode,
+  type ResolvedQuality,
+  type TreesHandle,
+  type WindHandle,
+} from './scene/types';
+import { createWind } from './scene/wind';
 
 /** Largest frame delta fed to the simulation, in seconds. */
 const MAX_DT = 0.05;
@@ -43,6 +59,33 @@ function hasWebGL2(): boolean {
   }
 }
 
+interface Flora {
+  textures: ProceduralTextures;
+  wind: WindHandle;
+  trees: TreesHandle;
+  grass: GrassHandle;
+  fauna: FaunaHandle;
+}
+
+/**
+ * Builds the flora and fauna layers. Returns null (after one warning) when the procedural
+ * textures cannot be created, so the spec 01 scene still boots without them.
+ */
+function buildFlora(scene: Scene, q: ResolvedQuality): Flora | null {
+  let textures: ProceduralTextures;
+  try {
+    textures = createProceduralTextures();
+  } catch (err) {
+    console.warn(`flora disabled: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+  const wind = createWind();
+  const trees = buildTreesFoliage(scene, textures, wind, q);
+  const grass = buildInstancedGrass(scene, textures, wind, q);
+  const fauna = buildAmbientFauna(scene, textures, q);
+  return { textures, wind, trees, grass, fauna };
+}
+
 function boot(): void {
   const canvas = document.querySelector<HTMLCanvasElement>('#stage');
   const loading = document.querySelector<HTMLElement>('#loading');
@@ -62,9 +105,8 @@ function boot(): void {
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(55, 1, 0.1, 600);
-  const camX = cxOf(0);
-  camera.position.set(camX, terrainH(camX, 0) + 3.2, 14);
-  camera.lookAt(cxOf(-20), 0.5, -20);
+  camera.position.set(...CORRIDOR_BOOT.position); // same pose as spec 01
+  camera.lookAt(...CORRIDOR_BOOT.target);
 
   // Quality state. `mode` is the requested mode; the auto-downgrade only applies to `auto`.
   let mode: QualityMode = 'auto';
@@ -78,12 +120,42 @@ function boot(): void {
   const sky = buildSkyLighting(scene, renderer, quality);
   buildTerrain(scene);
   const water = buildCreekWater(scene, quality);
+  const flora = buildFlora(scene, quality);
 
   function applyQuality(next: ResolvedQuality): void {
     if (next === quality) return;
     quality = next;
     water.setQuality(next);
     sky.resize(next);
+    if (flora) {
+      flora.trees.setQuality(next);
+      flora.grass.setQuality(next);
+      flora.fauna.setQuality(next);
+    }
+  }
+
+  /**
+   * Eases (or, with `immediate`, sets) the wind and fauna motion speed. Not on AppContract;
+   * spec 03 calls it for prefers-reduced-motion.
+   */
+  function setMotionScale(s: number, immediate = false): void {
+    if (!flora) return;
+    flora.wind.setMotionScale(s, immediate);
+    flora.fauna.setMotionScale(s, immediate);
+  }
+  const motion = { setMotionScale };
+  void motion;
+
+  if (flora) {
+    const disposeFlora = once(() => {
+      flora.fauna.dispose();
+      flora.grass.dispose();
+      flora.trees.dispose();
+      flora.textures.dispose();
+    });
+    window.addEventListener('pagehide', (event) => {
+      if (!event.persisted) disposeFlora();
+    });
   }
 
   function resize(): void {
@@ -136,7 +208,14 @@ function boot(): void {
     last = timeMs;
     if (dt > 0) fpsEma += (1 / dt - fpsEma) * FPS_EMA_ALPHA;
     trackAutoDowngrade(dt);
-    water.update(timeMs / 1000);
+    const tSec = timeMs / 1000;
+    water.update(tSec);
+    if (flora) {
+      flora.wind.update(tSec);
+      flora.trees.update(tSec);
+      flora.grass.update(tSec);
+      flora.fauna.update(tSec);
+    }
     renderer.render(scene, camera);
     frame++;
   }

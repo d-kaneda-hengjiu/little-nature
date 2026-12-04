@@ -1,9 +1,12 @@
 import type {
   DirectionalLight,
   HemisphereLight,
+  InstancedMesh,
   Mesh,
   PerspectiveCamera,
+  Points,
   Scene,
+  Texture,
   WebGLRenderer,
 } from 'three';
 
@@ -30,6 +33,48 @@ export interface WaterHandle extends Disposable {
   mesh: Mesh;
   update(tSec: number): void;
   setQuality(q: ResolvedQuality): void;
+}
+
+/** Procedural canvas textures (all `CanvasTexture`, `SRGBColorSpace`). `dispose()` frees all four once. */
+export interface ProceduralTextures extends Disposable {
+  bark: Texture;
+  leaf: Texture;
+  petal: Texture;
+  glow: Texture;
+}
+
+/** Shared wind clock. `uniforms` is one object reused by every wind material. */
+export interface WindHandle {
+  readonly uniforms: { uWindTime: { value: number } };
+  update(tSec: number): void;
+  setMotionScale(s: number, immediate?: boolean): void;
+  readonly motionTime: number;
+}
+
+export interface TreesHandle extends Disposable {
+  trunks: Mesh;
+  canopy: InstancedMesh;
+  treeline: InstancedMesh;
+  update(tSec: number): void;
+  setQuality(q: ResolvedQuality): void;
+}
+
+export interface GrassHandle extends Disposable {
+  grass: InstancedMesh;
+  flowers: InstancedMesh;
+  update(tSec: number): void;
+  setQuality(q: ResolvedQuality): void;
+}
+
+export interface FaunaHandle extends Disposable {
+  pebbles: InstancedMesh;
+  rocks: InstancedMesh;
+  butterflies: InstancedMesh;
+  leaves: InstancedMesh;
+  motes: Points;
+  update(tSec: number): void;
+  setQuality(q: ResolvedQuality): void;
+  setMotionScale(s: number, immediate?: boolean): void;
 }
 
 export interface Metrics {

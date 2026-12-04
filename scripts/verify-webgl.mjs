@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Headless WebGL smoke test for the built single-file app.
 // Serves dist/index.html on localhost, loads it in headless Chromium (SwiftShader fallback),
-// waits for #loading.ready, then drives window.__app through 3 viewpoints at both `high` and
+// waits for #loading.ready, then drives window.__app through 4 viewpoints at both `high` and
 // `low` quality inside one page.evaluate() call. Fails on console errors, page errors,
-// WebGL/GLSL warnings, or a near-uniform frame. JPEG captures go to tmp/shots/.
+// WebGL/GLSL warnings, a near-uniform frame, or a draw call / triangle budget overrun. JPEG captures go to tmp/shots/.
+// Also prints a box-counting fractal dimension estimate per shot; that report never fails the run.
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -31,8 +32,17 @@ const VIEWPOINTS = [
   { name: 'boot', position: null, target: null, t: 1000 },
   { name: 'overview', position: [0, 28, 70], target: [0, 0, 0], t: 2500 },
   { name: 'upstream', position: [-30, 12, -20], target: [0, 1.5, -80], t: 4000 },
+  // Under the hero canopy, looking up into the crown (Prospect-Refuge "refuge" view).
+  { name: 'refuge', position: [6.8, 2.0, -26], target: [14.9, 7.0, -22], t: 5500 },
 ];
 const QUALITIES = ['high', 'low'];
+/**
+ * Per-frame budgets (spec 02, Requirement 13). getMetrics() reads renderer.info after one
+ * stepFrame(); info.autoReset clears it at the start of render(), and the shadow and
+ * transmission passes run inside that same render() call, so the counts cover a full frame.
+ */
+const DRAW_CALL_BUDGET = { high: 32, low: 20 };
+const TRIANGLE_BUDGET = { high: 800_000, low: 260_000 };
 
 const html = readFileSync(DIST_HTML);
 const server = createServer((req, res) => {
@@ -124,7 +134,79 @@ try {
           sumSq += y * y;
         }
         const mean = sum / n;
-        return { mean, stddev: Math.sqrt(Math.max(0, sumSq / n - mean * mean)) };
+        let fractalD = null;
+        try {
+          fractalD = fractalDimension(px, w, h);
+        } catch {
+          fractalD = null; // the report is informational and never fails the run
+        }
+        return { mean, stddev: Math.sqrt(Math.max(0, sumSq / n - mean * mean)), fractalD };
+      }
+
+      /**
+       * Box-counting fractal dimension estimate (spec 02, Requirement 13.4, non-blocking).
+       * Sobel gradient magnitude of the luma image, edges = magnitude above the 80th
+       * percentile, box counts at 2, 4, 8, 16, 32 px, D = least-squares slope of
+       * log N against log(1 / size). Returns null when the estimate is undefined.
+       */
+      function fractalDimension(px, w, h) {
+        const luma = new Float32Array(w * h);
+        for (let i = 0, j = 0; j < luma.length; i += 4, j++) {
+          luma[j] = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+        }
+        const mag = new Float32Array(w * h);
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const i = y * w + x;
+            const tl = luma[i - w - 1], tc = luma[i - w], tr = luma[i - w + 1];
+            const ml = luma[i - 1], mr = luma[i + 1];
+            const bl = luma[i + w - 1], bc = luma[i + w], br = luma[i + w + 1];
+            const gx = tr + 2 * mr + br - tl - 2 * ml - bl;
+            const gy = bl + 2 * bc + br - tl - 2 * tc - tr;
+            mag[i] = Math.hypot(gx, gy);
+          }
+        }
+        const sorted = Float32Array.from(mag).sort();
+        const threshold = sorted[Math.min(sorted.length - 1, Math.floor(0.8 * sorted.length))];
+        const edge = new Uint8Array(w * h);
+        let edgeCount = 0;
+        for (let i = 0; i < mag.length; i++) {
+          if (mag[i] > threshold) {
+            edge[i] = 1;
+            edgeCount++;
+          }
+        }
+        if (edgeCount === 0) return null;
+        const xs = [];
+        const ys = [];
+        for (const size of [2, 4, 8, 16, 32]) {
+          const bw = Math.ceil(w / size);
+          const occupied = new Uint8Array(bw * Math.ceil(h / size));
+          let count = 0;
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              if (!edge[y * w + x]) continue;
+              const b = Math.floor(y / size) * bw + Math.floor(x / size);
+              if (!occupied[b]) {
+                occupied[b] = 1;
+                count++;
+              }
+            }
+          }
+          xs.push(Math.log(1 / size));
+          ys.push(Math.log(count));
+        }
+        const k = xs.length;
+        const mx = xs.reduce((a, b) => a + b, 0) / k;
+        const my = ys.reduce((a, b) => a + b, 0) / k;
+        let num = 0;
+        let den = 0;
+        for (let i = 0; i < k; i++) {
+          num += (xs[i] - mx) * (ys[i] - my);
+          den += (xs[i] - mx) ** 2;
+        }
+        const d = num / den;
+        return Number.isFinite(d) ? d : null;
       }
 
       const shots = [];
@@ -167,10 +249,20 @@ try {
   for (const s of result.shots) {
     const file = resolve(SHOTS_DIR, `${s.quality}-${s.name}.jpg`);
     writeFileSync(file, Buffer.from(s.dataUrl.split(',')[1] ?? '', 'base64'));
+    const callBudget = DRAW_CALL_BUDGET[s.quality];
+    const triBudget = TRIANGLE_BUDGET[s.quality];
     console.log(
-      `[${s.quality}/${s.name}] resolved=${s.resolved} drawCalls=${s.drawCalls} ` +
-        `triangles=${s.triangles} luma mean=${s.mean.toFixed(1)} stddev=${s.stddev.toFixed(2)} ` +
+      `[${s.quality}/${s.name}] resolved=${s.resolved} drawCalls=${s.drawCalls}/${callBudget} ` +
+        `triangles=${s.triangles}/${triBudget} luma mean=${s.mean.toFixed(1)} stddev=${s.stddev.toFixed(2)} ` +
         `frame=${s.frame} -> tmp/shots/${s.quality}-${s.name}.jpg`,
+    );
+    // Non-blocking fractal report (Requirement 13.4): printed only, never a failure.
+    const d = typeof s.fractalD === 'number' && Number.isFinite(s.fractalD) ? s.fractalD : null;
+    console.log(
+      `[${s.quality}/${s.name}] ` +
+        (d === null
+          ? 'D=n/a'
+          : `D=${d.toFixed(2)} (target 1.3-1.5: ${d >= 1.3 && d <= 1.5 ? 'in band' : 'out of band'})`),
     );
     if (s.resolved !== s.quality) failures.push(`${s.quality}/${s.name}: resolved quality ${s.resolved}`);
     if (s.glError !== 0) failures.push(`${s.quality}/${s.name}: gl.getError() = 0x${s.glError.toString(16)}`);
@@ -178,6 +270,12 @@ try {
       failures.push(`${s.quality}/${s.name}: near-zero pixel variance (stddev ${s.stddev.toFixed(2)})`);
     }
     if (!(s.drawCalls > 0) || !(s.triangles > 0)) failures.push(`${s.quality}/${s.name}: nothing drawn`);
+    if (!(s.drawCalls <= callBudget)) {
+      failures.push(`${s.quality}/${s.name}: ${s.drawCalls} draw calls exceed budget ${callBudget}`);
+    }
+    if (!(s.triangles <= triBudget)) {
+      failures.push(`${s.quality}/${s.name}: ${s.triangles} triangles exceed budget ${triBudget}`);
+    }
   }
   exitCode = failures.length === 0 ? 0 : 1;
 } catch (err) {

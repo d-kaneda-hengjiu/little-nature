@@ -1,0 +1,789 @@
+{
+  "pbtResults": {
+    "1.2 Write property tests in `tests/pbt/cameraCorridor.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796340425186
+    },
+    "2.2 Write property tests in `tests/pbt/motion.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796340439751
+    },
+    "3.9 Write property test in `tests/pbt/pebbles.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796341181042
+    },
+    "4.3 Write property test in `tests/pbt/faunaSpeed.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796341211965
+    },
+    "4.2 Write property test in `tests/pbt/faunaBounds.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796341230364
+    },
+    "3.6 Write property test in `tests/pbt/floraCanopy.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796341521880
+    },
+    "3.5 Write property tests in `tests/pbt/floraTrees.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796341536134
+    },
+    "3.8 Write property tests in `tests/pbt/floraGround.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796341550233
+    },
+    "3.10 Write property tests in `tests/pbt/floraShrubs.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796341551591
+    },
+    "3.7 Write property tests in `tests/pbt/floraPlacement.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796341581980
+    }
+  },
+  "executionHistory": {
+    "1.1 Create `src/math/cameraCorridor.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294104
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340304232
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340378090
+      }
+    ],
+    "1.2 Write property tests in `tests/pbt/cameraCorridor.pbt.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294153
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340383285
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340684008
+      }
+    ],
+    "1.3 Write unit tests in `tests/unit/cameraCorridor.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294185
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340384183
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340685034
+      }
+    ],
+    "2.1 Create `src/math/motion.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294221
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340305024
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340378286
+      }
+    ],
+    "2.2 Write property tests in `tests/pbt/motion.pbt.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294248
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340385693
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340686059
+      }
+    ],
+    "3.1 Add the placement core and `placeTrees`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294273
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340386225
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340686381
+      }
+    ],
+    "3.2 Add `placeGrass`, `placeWildflowers`, `placePebbles` and `placeRocks`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294294
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340691382
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341136755
+      }
+    ],
+    "3.3 Add `placeShrubs`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294316
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341141438
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341262677
+      }
+    ],
+    "3.4 Add `canopyQuotas`, `placeCanopyCards` and `placeTreeline`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294338
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341270297
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341458911
+      }
+    ],
+    "3.5 Write property tests in `tests/pbt/floraTrees.pbt.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294359
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341464514
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341601722
+      }
+    ],
+    "3.6 Write property test in `tests/pbt/floraCanopy.pbt.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294379
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341465979
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341602729
+      }
+    ],
+    "3.7 Write property tests in `tests/pbt/floraPlacement.pbt.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294402
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341466963
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341604229
+      }
+    ],
+    "3.8 Write property tests in `tests/pbt/floraGround.pbt.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294423
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341467959
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341605196
+      }
+    ],
+    "3.9 Write property test in `tests/pbt/pebbles.pbt.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294454
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341142424
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341264114
+      }
+    ],
+    "3.10 Write property tests in `tests/pbt/floraShrubs.pbt.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294472
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341469015
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341606695
+      }
+    ],
+    "3.11 Write unit tests in `tests/unit/floraPlacement.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294494
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341607254
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341660189
+      }
+    ],
+    "4.1 Create the module": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294514
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340691993
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341136561
+      }
+    ],
+    "4.2 Write property test in `tests/pbt/faunaBounds.pbt.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294537
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341143912
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341265113
+      }
+    ],
+    "4.3 Write property test in `tests/pbt/faunaSpeed.pbt.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294560
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341144685
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341265680
+      }
+    ],
+    "5. Checkpoint - Phase A": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294584
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341664621
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341804038
+      }
+    ],
+    "6.1 Extend `src/scene/types.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294612
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341808316
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341849480
+      }
+    ],
+    "6.2 Create `src/scene/proceduralTextures.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294642
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341853778
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341979498
+      }
+    ],
+    "6.3 Create `src/scene/wind.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294669
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341854479
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341979640
+      }
+    ],
+    "6.4 Write unit tests in `tests/unit/wind.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294689
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341984318
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342333204
+      }
+    ],
+    "7.1 Build the merged trunk mesh": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294711
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341984994
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342334004
+      }
+    ],
+    "7.2 Add the canopy, treeline, quality switch and dispose": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294734
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342338020
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342587663
+      }
+    ],
+    "7.3 Write unit tests in `tests/unit/treesFoliage.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294758
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342592313
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342668492
+      }
+    ],
+    "8. Checkpoint - Phase B": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294778
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342672923
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342708062
+      }
+    ],
+    "9.1 Build the grass blades": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294802
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342712690
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342822312
+      }
+    ],
+    "9.2 Add wildflowers, quality switch and dispose": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294824
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342826847
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342939639
+      }
+    ],
+    "9.3 Write unit tests in `tests/unit/instancedGrass.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294845
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342944026
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342992373
+      }
+    ],
+    "10. Checkpoint - Phase C": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294890
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342997142
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343031206
+      }
+    ],
+    "11.1 Build pebbles and rocks": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294908
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343035907
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343127162
+      }
+    ],
+    "11.2 Add butterflies, falling leaves, motes, update and handle methods": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294925
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343131439
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343356915
+      }
+    ],
+    "11.3 Write unit tests in `tests/unit/ambientFauna.test.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294943
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343361087
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343426199
+      }
+    ],
+    "12. Checkpoint - Phase D": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294961
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343431063
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343467813
+      }
+    ],
+    "13.1 Wire the new layers into `src/main.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294978
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343473336
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343620228
+      }
+    ],
+    "13.2 Add budgets and the refuge viewpoint to `scripts/verify-webgl.mjs`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340294996
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343473912
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343620460
+      }
+    ],
+    "13.3 Add the non-blocking fractal dimension report to `scripts/verify-webgl.mjs`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340295019
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343625067
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343679956
+      }
+    ],
+    "14. Final checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340295049
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343683975
+      },
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343771493
+      }
+    ],
+    "1. Implement the camera corridor": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340685061
+      }
+    ],
+    "2. Implement the motion clock and wind field": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796340686087
+      }
+    ],
+    "4. Implement fauna motion in `src/math/faunaMotion.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341265717
+      }
+    ],
+    "3. Implement flora placement in `src/math/floraPlacement.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796341660223
+      }
+    ],
+    "6. Add shared scene infrastructure": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342333254
+      }
+    ],
+    "7. Implement `src/scene/treesFoliage.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342668529
+      }
+    ],
+    "9. Implement `src/scene/instancedGrass.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796342992414
+      }
+    ],
+    "11. Implement `src/scene/ambientFauna.ts`": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343426240
+      }
+    ],
+    "13. Wire and verify": [
+      {
+        "executionId": "a774c625-06e6-44a9-99bd-f715f763eba6",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796343680016
+      }
+    ]
+  }
+}
