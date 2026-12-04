@@ -93,7 +93,7 @@ export function buildBladeGeometry(): BufferGeometry {
 /** Per-instance Blade_Shape attribute: (widthK, lean, bend, tipDry). */
 export const BLADE_ATTRIBUTE = 'aBlade';
 export const BLADE_ATTRIBUTE_SIZE = 4;
-/** Extra bounding-sphere pad for the grass: a drooping tip can move about 1.1 units sideways. */
+/** Extra bounding-sphere pad for the grass: a drooping tip can move about 0.93 units sideways (design M17). */
 export const GRASS_BOUNDS_PAD = 1.5;
 /** Below this |bend| the spine uses the straight form (same switch as `bladeCenterline`). */
 export const BLADE_STRAIGHT_BEND = 1e-4;

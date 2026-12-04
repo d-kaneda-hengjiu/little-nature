@@ -19,6 +19,7 @@ Spec 08 makes the Little Nature meadow less monotonous without spending GPU budg
 - **Band_Density**: the spec 05 `bandDensity(x, z) = 1 - smoothstep(10, 22, corridorDistance(x, z))`.
 - **Blade_Archetype**: one of `upright` (thin upright), `broad` and `drooping`.
 - **Blade_Shape**: the per-blade record `{ archetype, widthK, lean, bend, tipDry }`.
+- **Tip_Angle**: `lean + bend` of a Blade_Shape, the angle in rad of the blade tip from vertical; π/2 means the tip lies flat on the ground.
 - **Blade_Taper**: `bladeTaper(widthK)`, the tip width reduction in [0.78, 0.92] derived from `widthK`.
 - **Blade_Centerline**: `bladeCenterline(v, lean, bend)` in the Meadow_Field: the bent blade spine at arc parameter v in [0, 1], per unit blade length.
 - **Meadow_Tint**: `meadowGrassColor(x, z, uc)` in the Meadow_Field: the grass instance colour with blue-green, yellow-green and straw patches.
@@ -111,7 +112,7 @@ Spec 08 makes the Little Nature meadow less monotonous without spending GPU budg
 1. THE Grass_Placer SHALL assign each blade one Blade_Archetype with shares 0.45 `upright`, 0.30 `broad` and 0.25 `drooping`.
 2. THE Grass_Placer SHALL draw the Blade_Shape of an `upright` blade with widthK in [0.70, 0.95], sy before path shortening in [1.00, 1.30], bend in [0.10, 0.30] rad and lean in [0, 0.20] rad.
 3. THE Grass_Placer SHALL draw the Blade_Shape of a `broad` blade with widthK in [1.10, 1.55], sy before path shortening in [0.70, 0.95], bend in [0.20, 0.45] rad and lean in [0, 0.25] rad.
-4. THE Grass_Placer SHALL draw the Blade_Shape of a `drooping` blade with widthK in [0.85, 1.15], sy before path shortening in [0.95, 1.30], bend in [0.90, 1.50] rad and lean in [0, 0.35] rad.
+4. THE Grass_Placer SHALL draw the Blade_Shape of a `drooping` blade with widthK in [0.85, 1.15], sy before path shortening in [0.95, 1.30], bend in [0.70, 1.10] rad and lean in [0, 0.25] rad.
 5. THE Grass_Placer SHALL scale the lean of a contracted blade by its distance from the Clump_Center over the Tussock radius, capped at 1, and SHALL use the archetype lean range directly for a Loose_Blade.
 6. THE Grass_Placer SHALL shorten sy toward 0.7 near the path as `0.7 + (sy - 0.7) (0.6 + 0.4 smoothstep(2, 10, corridorDistance))`.
 7. THE Grass_Placer SHALL keep the mean widthK of the shipped grass set in [0.97, 1.03].
@@ -119,6 +120,7 @@ Spec 08 makes the Little Nature meadow less monotonous without spending GPU budg
 9. THE Blade_Centerline SHALL integrate a spine whose angle from vertical is `lean + bend v`, so that the spine arc length from the base to v equals v.
 10. THE Blade_Centerline SHALL keep the spine height non-negative for every v in [0, 1] and the tip height at or above 0.35 for every Blade_Shape the Grass_Placer produces.
 11. WHEN lean and bend are both 0, THE Blade_Centerline SHALL return the straight spine (0, v, 0).
+12. THE Grass_Placer SHALL keep the Tip_Angle of every Blade_Shape at or below 1.40 rad, so that every blade tip stays above horizontal.
 
 ### Requirement 6: Blade rendering in the existing mesh
 

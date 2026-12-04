@@ -126,6 +126,8 @@ function bladeViolation(g: GrassBlade): string | null {
   if (!inRange(s.bend, a.bend)) return 'bend';
   if (!inRange(s.lean, a.lean)) return 'lean';
   if (!(2 * s.lean + s.bend <= 2.2 + EPS)) return 'lean+bend';
+  // Requirement 5.12: Tip_Angle lean + bend stays at or below 1.40 rad.
+  if (!(s.lean + s.bend <= 1.4 + EPS)) return 'tipAngle';
   if (!inRange(s.tipDry, [0, 1])) return 'tipDry';
   // Requirement 5.6: sy is the archetype draw shortened toward 0.7 near the path.
   const f = 0.6 + 0.4 * smooth(2, 10, d);

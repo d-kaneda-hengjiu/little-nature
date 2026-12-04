@@ -81,11 +81,15 @@ describe('constants equal the design tables', () => {
       share: 0.25,
       widthK: [0.85, 1.15],
       sy: [0.95, 1.3],
-      bend: [0.9, 1.5],
-      lean: [0, 0.35],
+      bend: [0.7, 1.1],
+      lean: [0, 0.25],
     });
     const total = ARCHETYPES.upright.share + ARCHETYPES.broad.share + ARCHETYPES.drooping.share;
     expect(total).toBeCloseTo(1, 12);
+    // Requirement 5.12: the maximum Tip_Angle of every archetype stays at or below 1.40 rad.
+    for (const spec of Object.values(ARCHETYPES)) {
+      expect(spec.lean[1] + spec.bend[1]).toBeLessThanOrEqual(1.4);
+    }
   });
 
   it('meadow tint and tip tint (design M9, M10)', () => {

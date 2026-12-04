@@ -145,8 +145,8 @@ export const ARCHETYPES: Readonly<Record<BladeArchetype, ArchetypeSpec>> = Objec
     share: 0.25,
     widthK: range(0.85, 1.15),
     sy: range(0.95, 1.3),
-    bend: range(0.9, 1.5),
-    lean: range(0, 0.35),
+    bend: range(0.7, 1.1),
+    lean: range(0, 0.25),
   }),
 });
 

@@ -284,6 +284,8 @@ describe('Feature: 08-meadow-variety, Property 4: Blade shapes follow their arch
         expect(s.lean).toBeGreaterThanOrEqual(spec.lean[0]);
         expect(s.lean).toBeLessThanOrEqual(spec.lean[1] + eps);
         expect(2 * s.lean + s.bend).toBeLessThanOrEqual(2.2 + eps);
+        // Requirement 5.12: Tip_Angle lean + bend stays at or below 1.40 rad.
+        expect(s.lean + s.bend).toBeLessThanOrEqual(1.4 + eps);
 
         const leanMax = spec.lean[1];
         if (radial === null) {
@@ -333,8 +335,8 @@ describe('Feature: 08-meadow-variety, Property 4: Blade shapes follow their arch
 describe('Feature: 08-meadow-variety, Property 5: The blade centerline preserves length and stays above ground', () => {
   // **Validates: Requirements 5.9, 5.10, 5.11**
 
-  const leanArb = fc.oneof(fc.constant(0), fc.double({ min: 0, max: 0.35, noNaN: true }));
-  const bendArb = fc.oneof(fc.constant(0), fc.double({ min: 0, max: 1.5, noNaN: true }));
+  const leanArb = fc.oneof(fc.constant(0), fc.double({ min: 0, max: 0.25, noNaN: true }));
+  const bendArb = fc.oneof(fc.constant(0), fc.double({ min: 0, max: 1.1, noNaN: true }));
   const shapeArb = fc.tuple(leanArb, bendArb).filter(([a, b]) => 2 * a + b <= 2.2);
   const vArb = fc.double({ min: 0, max: 1, noNaN: true });
   const H = 1e-4;

@@ -381,6 +381,28 @@
         "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
         "timestamp": 1796395635198
       }
+    ],
+    "10. Reduce the drooping archetype droop limit (visual review of `tmp/shots/compare-meadow-drift-after.jpg`)": [
+      {
+        "executionId": "9ccc3ede-e3d4-47dc-b09b-82ce73930499",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796399679467
+      },
+      {
+        "executionId": "f721c643-9027-45d4-9936-4759eee6a85f",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796399840905
+      },
+      {
+        "executionId": "a80c2c67-4c0c-4d63-9aec-22ad6bff60b8",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796400319623
+      },
+      {
+        "executionId": "a80c2c67-4c0c-4d63-9aec-22ad6bff60b8",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796400462011
+      }
     ]
   }
 }

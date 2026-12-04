@@ -2,7 +2,7 @@
 
 ## Overview
 
-Build spec 08 in TypeScript 5 (strict) with three 0.187.0 and GLSL through `onBeforeCompile`. Phase A records the baseline: it adds the meadow section and the Baseline_Table to the WebGL_Verifier and fills the table from a run on the unmodified code. Phase B adds the pure `src/math/meadowField.ts`, rewires `placeGrass` and `placeWildflowers` to it, and adds the property and unit tests. Phase C adds the Flower_Atlas, the bounds pad, and the grass and flower shader patches in the existing two meshes. Phase D turns the meadow section into gates (draw calls, triangles, Boot_Luma, Green_Share, mesh census, wind motion, p95) and the Fractal_D report. Each task builds on the previous ones and ends integrated; no task is optional. All numbers come from `design.md`.
+Build spec 08 in TypeScript 5 (strict) with three 0.187.0 and GLSL through `onBeforeCompile`. Phase A records the baseline: it adds the meadow section and the Baseline_Table to the WebGL_Verifier and fills the table from a run on the unmodified code. Phase B adds the pure `src/math/meadowField.ts`, rewires `placeGrass` and `placeWildflowers` to it, and adds the property and unit tests. Phase C adds the Flower_Atlas, the bounds pad, and the grass and flower shader patches in the existing two meshes. Phase D turns the meadow section into gates (draw calls, triangles, Boot_Luma, Green_Share, mesh census, wind motion, p95) and the Fractal_D report. Phase E is follow-up tuning from the visual review: it lowers the drooping archetype droop limit so no blade lies flat. Each task builds on the previous ones and ends integrated; no task is optional. All numbers come from `design.md`.
 
 ## Tasks
 
@@ -122,6 +122,19 @@ Build spec 08 in TypeScript 5 (strict) with three 0.187.0 and GLSL through `onBe
   - Read `tmp/meadow-report.log`; if any shot shows a `D regression` note, tune `CLUMP.kMax`, `CLUMP.looseShare` or `DENSITY_PATCH.min` within the design ranges and rerun, then record the final before and after Fractal_D values in the Notes below; ask the user if questions arise.
   - _Requirements: 12.5, 13.3, 13.4, 14.1, 14.2, 16.5_
 
+### Phase E: Follow-up tuning
+
+- [x] 10. Reduce the drooping archetype droop limit (visual review of `tmp/shots/compare-meadow-drift-after.jpg`)
+  - In `src/math/meadowField.ts` `ARCHETYPES.drooping`, change `bend` to `range(0.7, 1.1)` and `lean` to `range(0, 0.25)`; leave share, widthK, sy and the other archetypes unchanged (design M7)
+  - `tests/unit/meadowField.test.ts`: pin `ARCHETYPES.drooping` to bend [0.7, 1.1] and lean [0, 0.25]; add an assertion that every archetype has `lean[1] + bend[1] <= 1.40`
+  - `tests/pbt/meadowField.pbt.test.ts`: narrow the Property 5 `leanArb` / `bendArb` maxima to 0.25 and 1.1 (keep the constant 0 cases and the `2 lean + bend <= 2.2` filter); in Property 4 add the check that every shape `bladeShape` returns has Tip_Angle `lean + bend <= 1.40`; keep the tip-height check `y(1) >= 0.35`
+  - `tests/pbt/grassVariety.pbt.test.ts`: add a `tipAngle` failure reason (`lean + bend <= 1.40 + EPS`) next to the `lean+bend` check so every placed blade is covered; the archetype range checks read `ARCHETYPES` and need no other change
+  - Confirm the grass bounds pad stays 1.5 (design M17, sideways tip reach about 0.93 units)
+  - Re-check that the spec 05 coverage and green-detail gates, the `boot` Boot_Luma within ±4.0 and Green_Share within ±0.02, the index of dispersion >= 1.5 and the near-path density >= 2.6 still pass
+  - Run `npm run typecheck`, `npm run test`, `npm run build`, `npm run check:size`, `npm run verify:webgl` and `npm run verify:budget`; ensure all pass and `dist/index.html` stays below 800 KB
+  - Regenerate `tmp/shots/compare-meadow-drift-after.jpg` with `node tmp/compare-shots.mjs`; ask the user if questions arise
+  - _Requirements: 2.7, 4.6, 5.4, 5.10, 5.12, 12.5, 13.1, 13.2, 13.4_
+
 ## Notes
 
 - No task is optional: the property and unit tests are part of the requested scope, matching specs 01 to 07.
@@ -147,7 +160,8 @@ Build spec 08 in TypeScript 5 (strict) with three 0.187.0 and GLSL through `onBe
     { "id": 7, "tasks": ["6.3"] },
     { "id": 8, "tasks": ["7"] },
     { "id": 9, "tasks": ["8"] },
-    { "id": 10, "tasks": ["9"] }
+    { "id": 10, "tasks": ["9"] },
+    { "id": 11, "tasks": ["10"] }
   ]
 }
 ```
