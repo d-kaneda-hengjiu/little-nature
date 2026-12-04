@@ -62,7 +62,7 @@ Repository: https://github.com/d-kaneda-hengjiu/little-nature (public, default b
 
 #### Acceptance Criteria
 
-1. THE Submission_Draft SHALL contain, in English, the Frankenstein category rationale, a description of the App, how Kiro was used (9 specs, steering files, property-based tests mapped to EARS requirements, sub-agent orchestration), technical challenges, the budgets met and links to the repository and the Pages_Site.
+1. THE Submission_Draft SHALL contain, in English, the Frankenstein category rationale, a description of the App, how Kiro was used (10 specs (01–09 including 04b), steering files, property-based tests mapped to EARS requirements, sub-agent orchestration), technical challenges, the budgets met and links to the repository and the Pages_Site.
 2. THE Submission_Draft SHALL state only figures present in the code, specs or build output.
 
 ### Requirement 5: Release check
