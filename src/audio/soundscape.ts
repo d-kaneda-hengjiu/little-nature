@@ -9,31 +9,30 @@
  *   - Never imports `three` or `src/main.ts`. All DSP math comes from `src/math/audioMath.ts`.
  *   - The builder accepts any `BaseAudioContext`, so the same graph renders live in an
  *     `AudioContext` or headlessly in an `OfflineAudioContext` (D10).
- *   - Only AudioBufferSourceNode, BiquadFilterNode, GainNode, StereoPannerNode, DelayNode,
- *     OscillatorNode, and DynamicsCompressorNode are created. No ScriptProcessorNode and
- *     no AudioWorklet (Requirement 13.1).
+ *   - Only AudioBufferSourceNode, BiquadFilterNode, GainNode, StereoPannerNode, ConvolverNode,
+ *     IIRFilterNode, OscillatorNode, and DynamicsCompressorNode are created. No DelayNode, no
+ *     ScriptProcessorNode, and no AudioWorklet (Requirement 13.1; spec 04b Requirement 7.7).
+ *   - The bird echo of spec 04 is replaced by a ConvolverNode reverb with a procedural impulse
+ *     from `generateReverbImpulse` (spec 04b, task 3.1).
  *   - Every BiquadFilterNode and OscillatorNode frequency is a `clampFrequency` result
  *     (Requirement 4.5).
  */
 import type { ExperienceApi, ExperienceEvent } from '../scene/types';
 import {
   DEFAULT_LEVELS,
+  HARMONIC_MAX_GAIN,
   MB_DUCK_TAU,
-  BIRD_IOI_MAX_S,
   PARAM_UPDATE_HZ,
   RAMP_TAU,
   clampLevel,
   creekControl,
-  planBirdPhrases,
   type CameraPose,
   type LayerLevels,
   type SoundLayer,
   type SoundscapeStatus,
   WIND_LFO_MAX_S,
   WIND_LFO_MIN_S,
-  birdNoteEnvelope,
   buildSeamlessLoop,
-  clampDelayFeedback,
   clampFrequency,
   computeSafeMix,
   generateBrownNoise,
@@ -42,10 +41,24 @@ import {
   safeRampTau,
   seamlessRawLength,
   windLfoWiring,
-  type BirdPhrase,
   type SafeMix,
   type WindFilter,
 } from '../math/audioMath';
+import {
+  ACTIVITY_PROFILES,
+  BIRD_EVENT_GAP_S,
+  birdDistanceControl,
+  completionCueSong,
+  isBirdActivity,
+  generateReverbImpulse,
+  harmonicAllowed,
+  onePoleCoefficient,
+  planBirdEvents,
+  syllableCurves,
+  type BirdActivity,
+  type BirdEvent,
+  type BirdSong,
+} from '../math/birdSong';
 
 // ---------------------------------------------------------------------------
 // Graph constants (values not pinned by the design are marked "not pinned")
@@ -62,12 +75,8 @@ export const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
 export const WIND_BANDPASS_Q = 0.5;
 /** Creek lowpass cutoff in Hz (not pinned). A soft murmur with no hiss. */
 export const CREEK_CUTOFF_HZ = 650;
-/** Default bird delay feedback (not pinned); clamped to DELAY_FEEDBACK_MAX = 0.45. */
-export const DEFAULT_DELAY_FEEDBACK = 0.35;
-/** Default bird delay time in seconds (not pinned); a short woodland echo. */
-export const DEFAULT_DELAY_TIME_S = 0.27;
-/** DelayNode capacity in seconds; `delayTime` is clamped to it. */
-export const DELAY_MAX_S = 1;
+/** Seed offset of the bird reverb impulse stream (not pinned), so it is independent of the noise beds. */
+export const REVERB_SEED_SALT = 0x7e_7eb5;
 /** Default wind LFO periods in seconds (not pinned), inside [WIND_LFO_MIN_S, WIND_LFO_MAX_S] and unequal so the two filters drift apart. */
 export const DEFAULT_WIND_LFO_PERIODS: Readonly<Record<WindFilter, number>> = Object.freeze({
   bandpass: 17,
@@ -80,9 +89,7 @@ export const DEFAULT_WIND_LFO_PHASES: Readonly<Record<WindFilter, number>> = Obj
 });
 /** Samples in the one-cycle sine table that drives each wind LFO. */
 export const LFO_TABLE_LEN = 1024;
-/** Upward pitch glide across one bird note, as a frequency ratio (not pinned). */
-export const BIRD_GLIDE_RATIO = 1.06;
-/** Extra time after a note's envelope reaches 0 before its oscillator stops, in seconds. */
+/** Extra time after a song's last envelope point (0) before its oscillators stop, in seconds. */
 export const BIRD_STOP_PAD_S = 0.02;
 /** Default seed for the loop buffers (not pinned). */
 export const DEFAULT_AUDIO_SEED = 0x5eed_04;
@@ -103,19 +110,19 @@ export const COMPRESSOR_SETTINGS = Object.freeze({
 // Types
 // ---------------------------------------------------------------------------
 
-/** Loop buffers for the noise beds: wind is mono, creek is stereo (Requirement 2.5). */
+/**
+ * Precomputed buffers: wind is mono, creek is stereo (Requirement 2.5); reverb is the
+ * 2-channel, 1.2 s bird reverb impulse (each channel L1 <= REVERB_L1).
+ */
 export interface LoopBuffers {
   readonly wind: AudioBuffer;
   readonly creek: AudioBuffer;
+  readonly reverb: AudioBuffer;
 }
 
 export interface GraphConfig {
   /** Initial node gains. Defaults to `computeSafeMix(DEFAULT_LEVELS, false)`. Pass all zeros to start silent and ramp up. */
   readonly mix?: SafeMix;
-  /** Bird delay feedback; always passed through `clampDelayFeedback` (<= 0.45). */
-  readonly delayFeedback?: number;
-  /** Bird delay time in seconds, clamped to (0, DELAY_MAX_S]. */
-  readonly delayTimeSec?: number;
   /** Wind LFO periods in seconds, each clamped to [WIND_LFO_MIN_S, WIND_LFO_MAX_S]. */
   readonly lfoPeriodsSec?: Partial<Record<WindFilter, number>>;
   /** Wind LFO start phases as cycle fractions; wrapped into [0, 1). */
@@ -152,17 +159,11 @@ export interface AudioGraph {
     readonly gain: GainNode;
   };
   readonly birds: {
-    /** Layer gain; bird voices connect here. */
+    /** Layer gain; each song's dry path and the reverb return connect here. */
     readonly gain: GainNode;
-    readonly delay: DelayNode;
-    /** Feedback gain in the delay loop; value <= DELAY_FEEDBACK_MAX. */
-    readonly feedback: GainNode;
-    /** Echo return gain, equal to the feedback value (see `buildAudioGraph`). */
-    readonly wet: GainNode;
-    readonly bus: GainNode;
+    /** Shared reverb (`normalize = false`, buffer `LoopBuffers.reverb`); each song's send connects here. */
+    readonly reverb: ConvolverNode;
   };
-  /** The clamped feedback value applied to `birds.feedback` and `birds.wet`. */
-  readonly feedbackGain: number;
   /** True once `start()` has run. */
   readonly started: boolean;
   /** True once `dispose()` has run. */
@@ -242,7 +243,12 @@ export function createLoopBuffers(ctx: BaseAudioContext, seed: number = DEFAULT_
   fillChannel(creek, 0, left);
   fillChannel(creek, 1, right);
 
-  return { wind, creek };
+  const [revL, revR] = generateReverbImpulse((s ^ REVERB_SEED_SALT) >>> 0, sr);
+  const reverb = ctx.createBuffer(2, revL.length, sr);
+  fillChannel(reverb, 0, revL);
+  fillChannel(reverb, 1, revR);
+
+  return { wind, creek, reverb };
 }
 
 /** One full sine cycle of LFO_TABLE_LEN samples at `ctx.sampleRate`, amplitude 1, loops seamlessly. */
@@ -272,9 +278,11 @@ function nonNegative(v: number): number {
   return Number.isFinite(v) && v > 0 ? v : 0;
 }
 
-/** Internal state shared between the graph object and `scheduleBirdPhrase`. */
+/** Internal state shared between the graph object and `scheduleBirdSong`. */
 interface GraphInternals {
   readonly voices: Set<OscillatorNode>;
+  /** Node list of every scheduled song not yet ended; `dispose()` disconnects them (Requirement 7.7). */
+  readonly songs: Set<AudioNode[]>;
   disposed: boolean;
 }
 const internals = new WeakMap<AudioGraph, GraphInternals>();
@@ -285,8 +293,8 @@ const internals = new WeakMap<AudioGraph, GraphInternals>();
  *   wind:  pink loop -> bandpass -> lowpass -> wind gain -> master
  *          LFO_bp -> depth -> bandpass.frequency;  LFO_lp -> depth -> lowpass.frequency
  *   creek: stereo loop -> lowpass -> StereoPanner -> creek gain -> master
- *   birds: [voices: osc -> envelope gain -> StereoPanner] -> bird gain -> bus -> master
- *          bird gain -> delay -> feedback -> delay;  delay -> wet -> bus
+ *   birds: [per song: voice -> StereoPanner -> dry gain] -> bird gain -> master
+ *          [per song: voice (mono) -> send gain] -> reverb (ConvolverNode) -> bird gain
  *   master -> DynamicsCompressor -> destination
  *
  * Wind LFOs: each filter's `frequency.value` is the sweep base from `windLfoWiring` and a
@@ -297,11 +305,12 @@ const internals = new WeakMap<AudioGraph, GraphInternals>();
  * OscillatorNode frequency must be a `clampFrequency` result, which is at least FREQ_MIN
  * = 40 Hz (Requirement 4.5). The table source gives the same sine at the required rate.
  *
- * Echo return: the delay output goes through `wet` (gain = feedback value) to the bus. With
- * dry gain 1, the bird bus worst-case sum is `1 + fb * (1 + fb + fb^2 + ...) = 1 / (1 - fb)`,
- * which matches BIRD_PEAK = BIRD_VOICE_PEAK / (1 - DELAY_FEEDBACK_MAX) used by
- * `computeSafeMix` (D3, D4). Tapping the delay output at unity would give `1 + 1/(1 - fb)`
- * and break the proven ceiling.
+ * Bird reverb (spec 04b N4, N6): a ConvolverNode with `normalize = false` (set before
+ * `buffer`, so the engine never rescales the impulse) and the 2-channel procedural impulse.
+ * Its output is bounded by the impulse L1 norm (<= REVERB_L1 = 1 per channel) times the input
+ * peak, so a song's worst case into the bird gain is `voice * (dry + send * REVERB_L1)`, which
+ * BIRD_PEAK = 1.792 covers. With a mono send and a 2-channel impulse the convolver yields two
+ * decorrelated output channels (a diffuse, centered tail); the panned dry path is separate.
  *
  * Compressor: threshold -18 dB, knee 12 dB, ratio 4, attack 0.08 s, release 0.4 s. The
  * standard DynamicsCompressorNode has no makeup-gain control (only some engines expose a
@@ -318,8 +327,6 @@ export function buildAudioGraph(
 ): AudioGraph {
   const sr = ctx.sampleRate;
   const mix = config.mix ?? computeSafeMix(DEFAULT_LEVELS, false);
-  const feedbackGain = clampDelayFeedback(config.delayFeedback ?? DEFAULT_DELAY_FEEDBACK);
-  const delayTime = clampRange(config.delayTimeSec, 0.01, DELAY_MAX_S, DEFAULT_DELAY_TIME_S);
 
   // ---- master and safety stage ----
   const master = ctx.createGain();
@@ -399,30 +406,21 @@ export function buildAudioGraph(
   // ---- birds ----
   const birdGain = ctx.createGain();
   birdGain.gain.value = nonNegative(mix.birds);
-  const delay = ctx.createDelay(DELAY_MAX_S);
-  delay.delayTime.value = delayTime;
-  const feedback = ctx.createGain();
-  feedback.gain.value = feedbackGain;
-  const wet = ctx.createGain();
-  wet.gain.value = feedbackGain;
-  const bus = ctx.createGain();
-  bus.gain.value = 1;
-  birdGain.connect(bus);
-  birdGain.connect(delay);
-  delay.connect(feedback);
-  feedback.connect(delay);
-  delay.connect(wet);
-  wet.connect(bus);
-  bus.connect(master);
+  const reverb = ctx.createConvolver();
+  // Must precede `buffer`: normalization is applied when the buffer is assigned.
+  reverb.normalize = false;
+  reverb.buffer = buffers.reverb;
+  reverb.connect(birdGain);
+  birdGain.connect(master);
 
   const sources: AudioBufferSourceNode[] = [windSource, creekSource, lfos.bandpass.source, lfos.lowpass.source];
   const nodes: AudioNode[] = [
     master, compressor, windSource, bandpass, lowpass, windGain,
     lfos.bandpass.source, lfos.bandpass.depth, lfos.lowpass.source, lfos.lowpass.depth,
     creekSource, creekLowpass, creekPanner, creekGain,
-    birdGain, delay, feedback, wet, bus,
+    birdGain, reverb,
   ];
-  const state: GraphInternals = { voices: new Set(), disposed: false };
+  const state: GraphInternals = { voices: new Set(), songs: new Set(), disposed: false };
   let started = false;
 
   const graph: AudioGraph = {
@@ -431,8 +429,7 @@ export function buildAudioGraph(
     compressor,
     wind: { source: windSource, bandpass, lowpass, gain: windGain, lfos },
     creek: { source: creekSource, lowpass: creekLowpass, panner: creekPanner, gain: creekGain },
-    birds: { gain: birdGain, delay, feedback, wet, bus },
-    feedbackGain,
+    birds: { gain: birdGain, reverb },
     get started() {
       return started;
     },
@@ -474,6 +471,10 @@ export function buildAudioGraph(
         osc.disconnect();
       }
       state.voices.clear();
+      for (const song of state.songs) {
+        for (const n of song) n.disconnect();
+      }
+      state.songs.clear();
       for (const n of nodes) n.disconnect();
     },
   };
@@ -482,80 +483,180 @@ export function buildAudioGraph(
 }
 
 // ---------------------------------------------------------------------------
-// Bird voices (Requirement 5.6 scheduling primitive)
+// Bird songs (spec 04b design "scheduleBirdSong"; Requirements 3.3, 5.2, 5.3, 5.4)
 // ---------------------------------------------------------------------------
 
+/** Copies `curve` with every value passed through `clampFrequency(scale * v, sr)` (Requirement 5.2). */
+function clampedFrequencyCurve(curve: Float32Array, scale: number, sr: number): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(curve.length);
+  for (let i = 0; i < curve.length; i++) out[i] = clampFrequency(scale * curve[i]!, sr);
+  return out;
+}
+
+/** Copies an envelope curve into a fresh array, each value clamped to [0, 1] (non-finite maps to 0). */
+function safeGainCurve(curve: Float32Array): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(curve.length);
+  for (let i = 0; i < curve.length; i++) {
+    const v = curve[i]!;
+    out[i] = Number.isFinite(v) ? (v < 0 ? 0 : v > 1 ? 1 : v) : 0;
+  }
+  return out;
+}
+
 /**
- * Schedules one planned bird phrase at absolute context time `startTime` (clamped to
- * `ctx.currentTime`). Per phrase: one StereoPannerNode at `phrase.pan`; per note: a sine
- * OscillatorNode at `clampFrequency(note.freqHz)` gliding up to
- * `clampFrequency(note.freqHz * BIRD_GLIDE_RATIO)`, through an envelope GainNode that follows
- * `birdNoteEnvelope` exactly (setValueAtTime(0) then linear ramps; it starts and ends at 0).
- * Voices connect to `graph.birds.gain`, so the layer gain and the echo apply. Each oscillator
- * stops BIRD_STOP_PAD_S after its envelope ends and disconnects itself on `ended`; the panner
- * disconnects after its last note. Works on OfflineAudioContext. Returns the context time at
- * which the phrase's last note ends, or `null` if the graph is disposed or the phrase is empty.
+ * Schedules one bird song at absolute context time `startTime` (clamped to `ctx.currentTime`).
  *
- * The envelope `setValueAtTime(0, ...)` calls schedule a fresh per-note node from silence;
- * they are not control-param steps (Requirement 7.3 concerns the persistent control gains).
+ * Per song (spec 04b N2, N5, N6):
+ *
+ *   fundamental sine ---------------------------> env (GainNode, envelope curve)
+ *   harmonic sine (2x) -> harmonic gain (h) -----^       |
+ *                                                        v
+ *                         IIRFilterNode one-pole air ([1 - p], [1, -p])
+ *                           |-> StereoPanner -> dry gain -> birds.gain
+ *                           '-> send gain -> birds.reverb (-> birds.gain)
+ *
+ * Every syllable is one `setValueCurveAtTime` segment on the fundamental frequency (each value
+ * a `clampFrequency` result) and one on the envelope gain (first and last point exactly 0).
+ * The Web Audio spec throws if another automation event lies inside a curve's interval
+ * [start, start + duration], and inserts an implicit setValueAtTime of the last curve value at
+ * the end; syllables are separated by gaps >= SYLLABLE_GAP_MIN_S = 15 ms, so segments never
+ * touch. Between syllables both params simply hold their last curve value (gain exactly 0).
+ *
+ * The harmonic oscillator (only if `harmonicAllowed(song, sr)`, Requirement 5.3) plays 2x the
+ * fundamental curve through a fixed gain of `harmonicGain` into the same envelope, so the voice
+ * peak is `env * (1 + harmonicGain) <= BIRD_VOICE_PEAK`. The one-pole filter has a non-negative
+ * impulse response with L1 norm 1 (peak gain exactly 1); dry and send follow
+ * `birdDistanceControl`, so the song's worst case into `birds.gain` is within BIRD_PEAK.
+ *
+ * Oscillators start at the song start and stop BIRD_STOP_PAD_S after the last syllable; on the
+ * fundamental's `ended` every node of the song disconnects. Oscillators are tracked in the graph
+ * voice set so `dispose()` stops them, and the song's node list is tracked in the graph song set
+ * (removed on `ended`) so `dispose()` disconnects every node of a still-playing song. If scheduling throws (for example an engine rejecting a
+ * curve), the song's nodes are disconnected and `null` is returned, so a bad song is skipped.
+ *
+ * Returns the context time at which the last syllable ends, or `null` if the graph is disposed,
+ * the song has no syllables, or scheduling failed.
  */
-export function scheduleBirdPhrase(graph: AudioGraph, phrase: BirdPhrase, startTime: number): number | null {
+export function scheduleBirdSong(graph: AudioGraph, song: BirdSong, startTime: number): number | null {
   const state = internals.get(graph);
-  if (!state || state.disposed || phrase.notes.length === 0) return null;
+  if (!state || state.disposed || song.syllables.length === 0) return null;
   const { ctx } = graph;
   const sr = ctx.sampleRate;
   const t0 = Number.isFinite(startTime) ? Math.max(startTime, ctx.currentTime) : ctx.currentTime;
 
-  const panner = ctx.createStereoPanner();
-  panner.pan.value = Number.isFinite(phrase.pan) ? Math.max(-1, Math.min(1, phrase.pan)) : 0;
-  panner.connect(graph.birds.gain);
+  const created: AudioNode[] = [];
+  const oscillators: OscillatorNode[] = [];
+  const teardown = (): void => {
+    for (const osc of oscillators) {
+      osc.onended = null;
+      state.voices.delete(osc);
+    }
+    state.songs.delete(created);
+    for (const n of created) n.disconnect();
+  };
+  state.songs.add(created);
 
-  let pending = 0;
-  let endTime = t0;
-  for (const note of phrase.notes) {
-    const env = birdNoteEnvelope(note);
-    const first = env[0];
-    const last = env[env.length - 1];
-    if (!first || !last) continue;
-    const noteStart = t0 + first.timeSec;
-    const noteEnd = t0 + last.timeSec;
+  try {
+    const dist = birdDistanceControl(song.distanceM);
+    const p = onePoleCoefficient(dist.cutoffHz, sr);
+    const air = ctx.createIIRFilter([1 - p], [1, -p]);
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = Number.isFinite(song.pan) ? Math.max(-1, Math.min(1, song.pan)) : 0;
+    const dry = ctx.createGain();
+    dry.gain.value = dist.dryGain;
+    const send = ctx.createGain();
+    send.gain.value = dist.sendGain;
+    const env = ctx.createGain();
+    env.gain.value = 0;
+    created.push(env, air, panner, dry, send);
 
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    const f0 = clampFrequency(note.freqHz, sr);
-    const f1 = clampFrequency(note.freqHz * BIRD_GLIDE_RATIO, sr);
-    osc.frequency.value = f0;
-    osc.frequency.setValueAtTime(f0, noteStart);
-    osc.frequency.exponentialRampToValueAtTime(f1, noteEnd);
+    env.connect(air);
+    air.connect(panner);
+    panner.connect(dry);
+    dry.connect(graph.birds.gain);
+    air.connect(send);
+    send.connect(graph.birds.reverb);
 
-    const gain = ctx.createGain();
-    gain.gain.value = 0;
-    gain.gain.setValueAtTime(0, noteStart);
-    for (let i = 1; i < env.length; i++) {
-      const p = env[i]!;
-      gain.gain.linearRampToValueAtTime(Math.max(0, Math.min(1, p.gain)), t0 + p.timeSec);
+    const fundamental = ctx.createOscillator();
+    fundamental.type = 'sine';
+    created.push(fundamental);
+    oscillators.push(fundamental);
+    fundamental.connect(env);
+
+    let harmonic: OscillatorNode | null = null;
+    if (harmonicAllowed(song, sr)) {
+      harmonic = ctx.createOscillator();
+      harmonic.type = 'sine';
+      const hGain = ctx.createGain();
+      hGain.gain.value = Math.max(0, Math.min(HARMONIC_MAX_GAIN, song.harmonicGain));
+      created.push(harmonic, hGain);
+      oscillators.push(harmonic);
+      harmonic.connect(hGain);
+      hGain.connect(env);
     }
 
-    osc.connect(gain);
-    gain.connect(panner);
-    state.voices.add(osc);
-    pending++;
-    osc.onended = () => {
-      state.voices.delete(osc);
-      osc.disconnect();
-      gain.disconnect();
-      pending--;
-      if (pending === 0) panner.disconnect();
+    let endTime = t0;
+    let first = true;
+    for (const syl of song.syllables) {
+      const start = t0 + syl.startSec;
+      const dur = syl.durationSec;
+      if (!(Number.isFinite(start) && Number.isFinite(dur) && dur > 0)) continue;
+      const curves = syllableCurves(syl);
+      const freq = clampedFrequencyCurve(curves.freq, 1, sr);
+      if (first) {
+        fundamental.frequency.value = freq[0]!;
+      }
+      fundamental.frequency.setValueCurveAtTime(freq, start, dur);
+      env.gain.setValueCurveAtTime(safeGainCurve(curves.gain), start, dur);
+      if (harmonic) {
+        const freq2 = clampedFrequencyCurve(curves.freq, 2, sr);
+        if (first) harmonic.frequency.value = freq2[0]!;
+        harmonic.frequency.setValueCurveAtTime(freq2, start, dur);
+      }
+      first = false;
+      if (start + dur > endTime) endTime = start + dur;
+    }
+    if (first) {
+      teardown();
+      return null;
+    }
+
+    const stopAt = endTime + BIRD_STOP_PAD_S;
+    for (const osc of oscillators) {
+      state.voices.add(osc);
+      osc.start(t0);
+      osc.stop(stopAt);
+    }
+    // The fundamental and the harmonic share start and stop times; the fundamental ends the song.
+    fundamental.onended = () => {
+      teardown();
     };
-    osc.start(noteStart);
-    osc.stop(noteEnd + BIRD_STOP_PAD_S);
-    if (noteEnd > endTime) endTime = noteEnd;
-  }
-  if (pending === 0) {
-    panner.disconnect();
+    return endTime;
+  } catch {
+    for (const osc of oscillators) {
+      try {
+        osc.stop();
+      } catch {
+        // Not started; nothing to stop.
+      }
+    }
+    teardown();
     return null;
   }
-  return endTime;
+}
+
+/**
+ * Schedules every song of `event` at `startTime + song.onsetSec` (songs within an event never
+ * overlap, design N3). Returns the latest song end time, or `null` if no song was scheduled.
+ */
+export function scheduleBirdEvent(graph: AudioGraph, event: BirdEvent, startTime: number): number | null {
+  const base = Number.isFinite(startTime) ? startTime : graph.ctx.currentTime;
+  let end: number | null = null;
+  for (const song of event.songs) {
+    const e = scheduleBirdSong(graph, song, base + song.onsetSec);
+    if (e !== null && (end === null || e > end)) end = e;
+  }
+  return end;
 }
 
 // ---------------------------------------------------------------------------
@@ -568,7 +669,7 @@ export const SCHED_TICK_MS = 250;
 export const SCHED_LOOKAHEAD_S = 1;
 /** Length of one bird planning chunk in seconds (not pinned); chunks chain with in-range gaps. */
 export const BIRD_PLAN_CHUNK_S = 600;
-/** A planned phrase whose onset is more than this far in the past is dropped, never played late. */
+/** A planned event whose onset is more than this far in the past is dropped, never played late. */
 export const LATE_PHRASE_TOLERANCE_S = 0.05;
 /** Minimum context-time spacing of creek control updates (Requirement 7.4, PARAM_UPDATE_HZ = 10). */
 export const CREEK_UPDATE_INTERVAL_S = 1 / PARAM_UPDATE_HZ;
@@ -596,41 +697,10 @@ export const MB_DUCK: Readonly<{ wind: number; creek: number; birds: number }> =
   birds: MB_BIRD_DUCK,
 });
 
-/** Completion cue: peak-gain scale relative to a planned phrase (softer). */
-export const CUE_GAIN_SCALE = 0.6;
-/** Completion cue: time stretch of note durations and spacing (slower). */
-export const CUE_TIME_SCALE = 1.5;
-/** Completion cue: pan scale, so the cue sits near the center. */
-export const CUE_PAN_SCALE = 0.5;
 /** Completion cue: delay after the complete/cancel event, in seconds (lets the restore begin). */
 export const CUE_DELAY_S = 1.5;
-/** Completion cue: minimum silence after the end of an already scheduled phrase, in seconds. */
+/** Completion cue: minimum silence after the end of an already scheduled song, in seconds. */
 export const CUE_GAP_S = 0.5;
-/** Seed offset of the completion-cue phrase stream (separate from the planned birdsong). */
-export const CUE_SEED_SALT = 0xc0_ffee;
-
-/**
- * The deterministic completion cue for `seed` and cue index `index` (D8): the first phrase of
- * a separate `planBirdPhrases` stream, re-timed to start at onset 0, with every note's
- * `startSec` and `durationSec` stretched by CUE_TIME_SCALE (slower, notes still never
- * overlap), `peakGain` scaled by CUE_GAIN_SCALE (softer, still in (0, 1]), and the pan scaled
- * by CUE_PAN_SCALE. Pitches stay as planned, inside [BIRD_FREQ_MIN, BIRD_FREQ_MAX].
- */
-export function completionCuePhrase(seed: number, index = 0): BirdPhrase | null {
-  const s = ((seed >>> 0) ^ CUE_SEED_SALT) + Math.imul(index >>> 0, 0x9e37_79b1);
-  const base = planBirdPhrases(s >>> 0, BIRD_IOI_MAX_S)[0];
-  if (!base) return null;
-  return {
-    onsetSec: 0,
-    pan: base.pan * CUE_PAN_SCALE,
-    notes: base.notes.map((n) => ({
-      startSec: n.startSec * CUE_TIME_SCALE,
-      durationSec: n.durationSec * CUE_TIME_SCALE,
-      freqHz: n.freqHz,
-      peakGain: n.peakGain * CUE_GAIN_SCALE,
-    })),
-  };
-}
 
 export interface SoundscapeState {
   readonly status: SoundscapeStatus;
@@ -648,6 +718,14 @@ export interface SoundscapeApi {
   setMuted(muted: boolean): void;
   setLayerLevel(layer: SoundLayer, level: number): void;
   getLayerLevels(): LayerLevels;
+  /**
+   * Sets the Bird_Activity (spec 04b Requirement 4). Invalid or unchanged values are ignored.
+   * While locked the value is recorded and used when the bird scheduler starts; while unlocked
+   * the following events are re-planned after any already scheduled bird sound ends.
+   */
+  setBirdActivity(activity: BirdActivity): void;
+  /** The current Bird_Activity; `day` by default. */
+  getBirdActivity(): BirdActivity;
 }
 
 export interface Soundscape extends SoundscapeApi {
@@ -783,15 +861,17 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
   let duck: DuckState = NO_DUCK;
   let duckTransitionUntil = Number.NEGATIVE_INFINITY;
   let cueCount = 0;
-  /** Context time at which the last scheduled bird phrase (planned or cue) ends. */
+  /** Context time at which the last scheduled bird song (planned or cue) ends. */
   let birdBusyUntil = Number.NEGATIVE_INFINITY;
   let unsubscribeExperience: (() => void) | null = null;
 
   // Bird scheduler cursor (Requirement 5.6).
-  let birdPlan: BirdPhrase[] = [];
+  let birdPlan: BirdEvent[] = [];
   let birdCursor = 0;
   let birdEpoch = 0;
   let birdChunk = 0;
+  /** Current Bird_Activity (spec 04b Requirement 4.3); recorded even while locked. */
+  let activity: BirdActivity = 'day';
 
   const listeners = new Set<(s: SoundscapeState) => void>();
   let lastEmitted: SoundscapeState | null = null;
@@ -908,19 +988,18 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
   }
 
   /**
-   * Schedules one soft, slow completion phrase (D8) after any already scheduled phrase has
-   * ended. Skipped while locked, hidden, or not running, so a suspended clock never holds a
-   * cue back to play it late.
+   * Schedules one soft, slow completion song (D8; spec 04b `completionCueSong`) after any
+   * already scheduled song has ended. Skipped while locked, hidden, or not running, so a
+   * suspended clock never holds a cue back to play it late.
    */
   function scheduleCompletionCue(): void {
     if (!ctx || !graph || disposed || hidden) return;
     if ((ctx.state as string) !== 'running') return;
-    const phrase = completionCuePhrase(seed, cueCount);
+    const song = completionCueSong(seed, cueCount);
     cueCount++;
-    if (!phrase) return;
     const now = ctx.currentTime;
     const at = Math.max(now + CUE_DELAY_S, birdBusyUntil + CUE_GAP_S);
-    const end = scheduleBirdPhrase(graph, phrase, at);
+    const end = scheduleBirdSong(graph, song, at);
     if (end !== null) birdBusyUntil = Math.max(birdBusyUntil, end);
   }
 
@@ -980,19 +1059,25 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
 
   // ---- bird scheduler ----
 
+  /**
+   * Replaces the plan with a new chunk whose onsets are offsets from `epoch` (context time).
+   * Every chunk, whether chained at the end of a plan or started by a re-plan, gets a fresh
+   * seed from the seed and the chunk counter, so the sequence is deterministic per seed and
+   * call order. Planned with the current Bird_Activity.
+   */
   function planChunk(epoch: number): void {
     const chunkSeed = (seed + 0x0b1d + Math.imul(birdChunk, 0x9e37_79b1)) >>> 0;
     birdChunk++;
-    birdPlan = planBirdPhrases(chunkSeed, BIRD_PLAN_CHUNK_S);
+    birdPlan = planBirdEvents(chunkSeed, BIRD_PLAN_CHUNK_S, activity);
     birdCursor = 0;
     birdEpoch = epoch;
   }
 
   /**
-   * Schedules every planned phrase whose onset falls within [now, now + SCHED_LOOKAHEAD_S] and
+   * Schedules every planned event whose onset falls within [now, now + SCHED_LOOKAHEAD_S] and
    * advances the cursor (Requirement 5.6). Runs only while the context clock advances, so a
-   * suspended or hidden page never accumulates phrases; a phrase already in the past (a stalled
-   * timer) is dropped rather than played late, so phrases never burst. While muted the master
+   * suspended or hidden page never accumulates events; an event already in the past (a stalled
+   * timer) is dropped rather than played late, so events never burst. While muted the master
    * is at 0 and only the look-ahead window is scheduled.
    */
   function tickBirds(): void {
@@ -1003,19 +1088,26 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
     for (;;) {
       if (birdCursor >= birdPlan.length) {
         const last = birdPlan[birdPlan.length - 1];
-        // Chain from the last onset so the gap stays in [5, 14] s; restart at now after a long stall.
-        planChunk(Math.max(last ? birdEpoch + last.onsetSec : now, now));
+        // Chain from the last onset so the interval stays in the profile range. The first onset
+        // of a chunk is >= epoch + ioiMin, so the epoch is also raised to lastEnd + gap - ioiMin:
+        // with short dawn intervals (2.5 s) a long last event would otherwise overlap the next.
+        // Restart at now after a long stall.
+        const ioiMin = ACTIVITY_PROFILES[activity].ioiMinS;
+        const chained = last
+          ? Math.max(birdEpoch + last.onsetSec, birdEpoch + last.endSec + BIRD_EVENT_GAP_S - ioiMin)
+          : now;
+        planChunk(Math.max(chained, now));
         if (birdPlan.length === 0) return;
       }
-      const phrase = birdPlan[birdCursor]!;
-      const at = birdEpoch + phrase.onsetSec;
+      const event = birdPlan[birdCursor]!;
+      const at = birdEpoch + event.onsetSec;
       if (at > horizon) return;
       birdCursor++;
       if (at < now - LATE_PHRASE_TOLERANCE_S) continue;
-      // A planned phrase that would overlap a scheduled completion cue is dropped (planned
-      // phrases alone never overlap: IOI >= 5 s exceeds the longest phrase).
+      // A planned event that would overlap a scheduled completion cue is dropped (planned
+      // events alone never overlap: each starts >= BIRD_EVENT_GAP_S after the previous ends).
       if (at < birdBusyUntil) continue;
-      const end = scheduleBirdPhrase(graph, phrase, at);
+      const end = scheduleBirdEvent(graph, event, at);
       if (end !== null) birdBusyUntil = Math.max(birdBusyUntil, end);
     }
   }
@@ -1177,6 +1269,25 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
     emit();
   }
 
+  /**
+   * Bird activity (spec 04b Requirements 4.3 to 4.7, design N7). No gain changes, so no ramp.
+   * While unlocked, the remaining plan is replaced by a chunk starting at
+   * max(currentTime, birdBusyUntil + BIRD_EVENT_GAP_S); events already handed to the engine
+   * (the look-ahead window) stay, and the first new onset is at least ioiMin after that origin,
+   * so it cannot overlap them. Re-planning also happens while suspended or hidden: the clock
+   * stands still then and the new plan starts when it advances again.
+   */
+  function setBirdActivity(next: BirdActivity): void {
+    if (disposed || !isBirdActivity(next) || next === activity) return;
+    activity = next;
+    if (!ctx || !graph) return; // locked: recorded, used by planChunk at unlock (4.5)
+    planChunk(Math.max(ctx.currentTime, birdBusyUntil + BIRD_EVENT_GAP_S));
+  }
+
+  function getBirdActivity(): BirdActivity {
+    return activity;
+  }
+
   function getLayerLevels(): LayerLevels {
     return Object.freeze({ wind: levels.wind, creek: levels.creek, birds: levels.birds });
   }
@@ -1237,5 +1348,16 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
 
   subscribeExperience();
 
-  return { getState, subscribe, unlock, setMuted, setLayerLevel, getLayerLevels, update, dispose };
+  return {
+    getState,
+    subscribe,
+    unlock,
+    setMuted,
+    setLayerLevel,
+    getLayerLevels,
+    setBirdActivity,
+    getBirdActivity,
+    update,
+    dispose,
+  };
 }

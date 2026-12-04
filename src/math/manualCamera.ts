@@ -67,9 +67,17 @@ export const MANUAL_BAND_PUSH_SPEED = 1.0; // units/s
 export const TRUNK_ITERS = 6;
 /**
  * Share of VIEW_RATE_MAX the planned rejoin rotation may use at the smootherstep peak (1.875x the
- * average rate). The rest is headroom for the moving path target; the rate clamp is still hard.
+ * average rate) for a fixed target ('hold', 'window'); the rest is rounding headroom. The rate clamp
+ * is still hard.
  */
 export const RETURN_VIEW_RATE_SHARE = 0.75;
+/**
+ * Upper bound on the combined yaw/pitch rate of the moving 'glide' target (the along-path look at
+ * cruise speed). The measured maximum over the spline is about 6.5 deg/s (pinned by a unit test).
+ * A glide rejoin plans its own rotation within VIEW_RATE_MAX minus this, so the view never falls
+ * behind and the planned duration is a true upper bound on the rejoin time.
+ */
+export const RETURN_TARGET_RATE_MAX = 8 * DEG; // rad/s
 /** Peak relative speed of the planned rejoin translation (on top of the target's own glide). */
 export const RETURN_SPEED_MAX = 1.5; // units/s
 /** Peak derivative of smootherstep01: 15/8. */
@@ -135,6 +143,8 @@ export interface ReturnState {
   readonly elapsed: number; // in [0, duration]
   readonly duration: number; // >= RETURN_RAMP_S, extended for large turns or distances
   readonly target: ReturnTarget;
+  readonly turnYaw: number; // planned view offset: wrapped (initial target yaw - fromYaw), fixed
+  readonly turnPitch: number; // planned view offset: initial target pitch - fromPitch, fixed
   readonly viewYaw: number; // last written view yaw
   readonly viewPitch: number; // last written view pitch
 }
@@ -394,19 +404,27 @@ export function nearestArc(spline: SplineData, x: number, z: number): number {
 
 /**
  * Plans the rejoin from a manual pose. The target arc is the nearest spline arc ('glide', 'hold')
- * or the Window_View arc ('window'). The duration is RETURN_RAMP_S, extended so the smootherstep
- * peak rotation stays within RETURN_VIEW_RATE_SHARE of VIEW_RATE_MAX and the peak relative
- * translation within RETURN_SPEED_MAX: duration = max(3, 1.875 * angle / (0.75 * 20 deg/s),
- * 1.875 * distance / 1.5). A 180 deg turn therefore takes about 22.5 s, a 16-unit walk-back 20 s.
+ * or the Window_View arc ('window'). The planned turn (turnYaw, turnPitch) is the wrapped offset
+ * from the manual view to the initial target view; `angle` is its magnitude. The duration is
+ * RETURN_RAMP_S, extended so the smootherstep peak rotation stays within the view budget and the
+ * peak relative translation within RETURN_SPEED_MAX:
+ * duration = max(3, 1.875 * angle / budget, 1.875 * distance / 1.5), where the budget is
+ * RETURN_VIEW_RATE_SHARE * VIEW_RATE_MAX (15 deg/s) for a fixed target and
+ * min(15, VIEW_RATE_MAX - RETURN_TARGET_RATE_MAX) = 12 deg/s for 'glide'. A 180 deg turn therefore
+ * takes 22.5 s to a fixed target and about 28.1 s to the glide; a 16-unit walk-back 20 s.
  */
 export function createReturnState(from: ManualState, spline: SplineData, target: ReturnTarget = 'glide'): ReturnState {
   const targetArc = target === 'window' ? WINDOW_VIEW_ARC : nearestArc(spline, from.x, from.z);
   const t = targetPose(spline, target, targetArc);
-  const angle = Math.hypot(wrapAngle(t.yaw - from.yaw), t.pitch - from.pitch);
+  const turnYaw = wrapAngle(t.yaw - from.yaw);
+  const turnPitch = t.pitch - from.pitch;
+  const angle = Math.hypot(turnYaw, turnPitch);
   const dist = Math.hypot(t.position.x - from.x, t.position.y - from.y, t.position.z - from.z);
+  const fixedBudget = RETURN_VIEW_RATE_SHARE * VIEW_RATE_MAX;
+  const budget = target === 'glide' ? Math.min(fixedBudget, VIEW_RATE_MAX - RETURN_TARGET_RATE_MAX) : fixedBudget;
   const duration = Math.max(
     RETURN_RAMP_S,
-    (SMOOTHERSTEP_PEAK * angle) / (RETURN_VIEW_RATE_SHARE * VIEW_RATE_MAX),
+    (SMOOTHERSTEP_PEAK * angle) / budget,
     (SMOOTHERSTEP_PEAK * dist) / RETURN_SPEED_MAX,
   );
   return {
@@ -419,6 +437,8 @@ export function createReturnState(from: ManualState, spline: SplineData, target:
     elapsed: 0,
     duration,
     target,
+    turnYaw,
+    turnPitch,
     viewYaw: from.yaw,
     viewPitch: from.pitch,
   };
@@ -427,9 +447,13 @@ export function createReturnState(from: ManualState, spline: SplineData, target:
 /**
  * Advances the rejoin by `dt` (clamped to [0, MAX_DT]; non-finite or <= 0 -> no change, the pose of
  * the current state). The position blends from the manual pose to the (advancing) target with
- * smootherstep and the auto rig's height guard; the view chases the smootherstep-blended angles with
- * the combined rotation clamped to VIEW_RATE_MAX * dt. `done` is true once the ramp has elapsed and
- * the view has reached the target; the pose then equals the auto rig pose at `targetArc` exactly.
+ * smootherstep and the auto rig's height guard. The desired view is the current target view minus
+ * the remaining share (1 - k) of the fixed planned turn, so it is continuous even when the moving
+ * target passes the antipode of the manual view (re-wrapping a moving offset would flip the turn
+ * direction there). The view chases it with the combined rotation clamped to VIEW_RATE_MAX * dt;
+ * the planned budget keeps the desired rate below the clamp, so the view reaches the target on the
+ * frame the ramp elapses. `done` is true once the ramp has elapsed and the view has reached the
+ * target; the pose then equals the auto rig pose at `targetArc` exactly.
  */
 export function advanceReturn(state: ReturnState, spline: SplineData, dt: number): ReturnOutput {
   const step = stepOf(dt);
@@ -444,9 +468,9 @@ export function advanceReturn(state: ReturnState, spline: SplineData, dt: number
   const k = smootherstep01(elapsed / state.duration);
   const t = targetPose(spline, state.target, targetArc);
 
-  // View: smootherstep-blended desired angles, chased under the combined view-rate cap.
-  const wantYaw = wrapAngle(state.fromYaw + k * wrapAngle(t.yaw - state.fromYaw));
-  const wantPitch = state.fromPitch + k * (t.pitch - state.fromPitch);
+  // View: target view minus the remaining planned turn, chased under the combined view-rate cap.
+  const wantYaw = wrapAngle(t.yaw - (1 - k) * state.turnYaw);
+  const wantPitch = t.pitch - (1 - k) * state.turnPitch;
   const dYaw = wrapAngle(wantYaw - state.viewYaw);
   const dPitch = wantPitch - state.viewPitch;
   const dMag = Math.hypot(dYaw, dPitch);

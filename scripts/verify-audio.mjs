@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Headless audio verification for the procedural soundscape (spec 04, Requirements 13.2-13.4).
+// Headless audio verification for the procedural soundscape (spec 04, Requirements 13.2-13.4;
+// spec 04b, Requirement 8.1).
 //
 // The soundscape is reachable only from inside the bundle (a module-scope export of main.ts,
 // deliberately not on window.__app), and the single-file build exposes no modules to the page.
@@ -13,14 +14,19 @@
 //      main.ts's one-shot gesture listeners, which call soundscape.unlock(). The wrapped context
 //      must be the only one, reach state 'running', and have started its looped sources.
 //      The same init script also counts source-node start() calls on the wrapped contexts.
-//   3. Soundscape module page (13.3 via the real API, and 13.4): src/audio/soundscape.ts and
-//      src/math/audioMath.ts are bundled on the fly with rolldown (Vite 8's bundler, always
+//   3. Soundscape module page (13.3 via the real API, and 13.4): src/audio/soundscape.ts,
+//      src/math/audioMath.ts and src/math/birdSong.ts are bundled on the fly with rolldown (Vite 8's bundler, always
 //      installed with vite) into an IIFE and injected with page.addScriptTag. There a pointerdown
 //      listener calls createSoundscape().unlock() from a trusted click, and getState().status
 //      must become 'running'. Then buildAudioGraph renders into an OfflineAudioContext for
 //      RENDER_SECONDS: the full mix at the worst case (all sliders 1) and each layer soloed,
-//      with non-overlapping planned bird phrases scheduled back to back. Each render must have
-//      peak <= 0.85 + 0.02, no NaN/Infinity, and every soloed layer must be non-silent.
+//      with planned `day` Bird_Events (planBirdEvents + scheduleBirdEvent) scheduled back to
+//      back. Each render must have peak <= 0.85 + 0.02 = 0.87, no NaN/Infinity, and every soloed
+//      layer (the bird solo included) must be non-silent.
+//   4. Bird spectral check (spec 04b, Requirement 8.2), in Node on a mono downmix of the bird
+//      solo: 1024-point Hann FFT frames, hop 512; enough voiced frames, a wide p10-p90 spread
+//      of the dominant frequency, and enough adjacent voiced frames whose dominant bin moves.
+//      A built-in self-test runs the same check on a steady 3 kHz sine, which must fail.
 //
 // Any console warning or error anywhere fails the run, except the known Chromium
 // "GPU stall due to ReadPixels" driver performance note. Any external request fails the run.
@@ -35,6 +41,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_HTML = resolve(ROOT, 'dist/index.html');
 const SOUNDSCAPE_TS = resolve(ROOT, 'src/audio/soundscape.ts');
 const AUDIO_MATH_TS = resolve(ROOT, 'src/math/audioMath.ts');
+const BIRD_SONG_TS = resolve(ROOT, 'src/math/birdSong.ts');
 
 const READY_TIMEOUT_MS = 60_000;
 /** Time after #loading.ready during which no AudioContext may appear (Requirement 13.2). */
@@ -50,8 +57,10 @@ const PEAK_MARGIN = 0.02;
 /** A soloed layer counts as non-silent above this RMS (about -80 dBFS). */
 const MIN_SOLO_RMS = 1e-4;
 const RENDER_SEED = 0x5eed_04;
-/** Gap between back-to-back bird phrases in the offline render, in seconds. */
-const BIRD_GAP_S = 0.3;
+/** Bird_Activity of the planned events in the offline renders (the live default). */
+const BIRD_ACTIVITY = 'day';
+/** Planning horizon for the offline renders, in seconds (only the first few events are used). */
+const BIRD_PLAN_HORIZON_S = 600;
 
 const ALLOWED_NOTE = /GPU stall due to ReadPixels/;
 const VIEWPORT = { width: 960, height: 540 };
@@ -66,8 +75,9 @@ const failures = [];
 const VIRTUAL_ENTRY = '\0verify-audio-entry';
 async function bundleSoundscape() {
   const entrySource = [
-    `export { createSoundscape, buildAudioGraph, createLoopBuffers, scheduleBirdPhrase } from ${JSON.stringify(SOUNDSCAPE_TS)};`,
-    `export { computeSafeMix, planBirdPhrases } from ${JSON.stringify(AUDIO_MATH_TS)};`,
+    `export { createSoundscape, buildAudioGraph, createLoopBuffers, scheduleBirdEvent } from ${JSON.stringify(SOUNDSCAPE_TS)};`,
+    `export { computeSafeMix } from ${JSON.stringify(AUDIO_MATH_TS)};`,
+    `export { planBirdEvents, BIRD_EVENT_GAP_S } from ${JSON.stringify(BIRD_SONG_TS)};`,
   ].join('\n');
   const result = await build({
     input: VIRTUAL_ENTRY,
@@ -163,6 +173,165 @@ function watchPage(page, label, baseUrl, consoleLog) {
 }
 
 const fmt = (v) => (typeof v === 'number' ? v.toFixed(5) : String(v));
+
+// ---------------------------------------------------------------------------
+// Bird spectral sanity check (spec 04b, Requirement 8.2), run in Node on the solo-birds render
+// ---------------------------------------------------------------------------
+
+const FFT_SIZE = 1024;
+const FFT_HOP = 512;
+/** A frame is voiced at or above this RMS (about -46 dBFS) with its dominant bin in the band. */
+const VOICED_RMS = 0.005;
+const VOICED_BAND_HZ = [1000, 8000];
+/** Consecutive voiced frames "move" when their dominant bins differ by at least this. */
+const MOVE_BINS = 2;
+// Thresholds, calibrated once on the seeded solo-birds render (RENDER_SEED, `day`, 4 s at
+// 48 kHz, 3 songs), which measured 95 voiced frames, a 1828 Hz p10-p90 spread (2578-4406 Hz)
+// and 31/82 = 37.8% moving pairs. Each threshold is about two thirds of the measured value
+// (63, 1219 Hz, 25.2%), never above it, and never below the Requirement 8.2 minimums
+// (20 frames, 600 Hz, 25%).
+const MIN_VOICED_FRAMES = 60;
+const MIN_SPREAD_HZ = 1200;
+const MIN_MOVING_FRACTION = 0.25;
+/** Steady-tone self-test: a 3 kHz sine at the bird solo's RMS must fail the check. */
+const SELF_TEST_TONE_HZ = 3000;
+
+/** In-place iterative radix-2 FFT; `re` and `im` have a power-of-two length. */
+function fftInPlace(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      [re[i], re[j]] = [re[j], re[i]];
+      [im[i], im[j]] = [im[j], im[i]];
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (-2 * Math.PI) / len;
+    const wr = Math.cos(ang);
+    const wi = Math.sin(ang);
+    const half = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let cr = 1;
+      let ci = 0;
+      for (let k = 0; k < half; k++) {
+        const a = i + k;
+        const b = a + half;
+        const tr = re[b] * cr - im[b] * ci;
+        const ti = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - tr;
+        im[b] = im[a] - ti;
+        re[a] += tr;
+        im[a] += ti;
+        const ncr = cr * wr - ci * wi;
+        ci = cr * wi + ci * wr;
+        cr = ncr;
+      }
+    }
+  }
+}
+
+/** Nearest-rank percentile of an ascending array. */
+function percentile(sorted, p) {
+  if (sorted.length === 0) return NaN;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
+  return sorted[idx];
+}
+
+/**
+ * Frames `samples` (1024-point Hann, hop 512). A frame is voiced when its unwindowed RMS is
+ * >= VOICED_RMS and its dominant bin (largest magnitude, DC excluded) lies in VOICED_BAND_HZ.
+ * Reverb tails count as frames like any other. A "pair" is two adjacent hop frames both voiced.
+ */
+function analyzeBirdSpectrum(samples, sampleRate) {
+  const binHz = sampleRate / FFT_SIZE;
+  const hann = new Float64Array(FFT_SIZE);
+  for (let i = 0; i < FFT_SIZE; i++) hann[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (FFT_SIZE - 1));
+  const re = new Float64Array(FFT_SIZE);
+  const im = new Float64Array(FFT_SIZE);
+  /** Dominant bin per frame, or -1 when unvoiced. */
+  const bins = [];
+  for (let start = 0; start + FFT_SIZE <= samples.length; start += FFT_HOP) {
+    let sumSq = 0;
+    for (let i = 0; i < FFT_SIZE; i++) {
+      const v = samples[start + i];
+      sumSq += v * v;
+      re[i] = v * hann[i];
+      im[i] = 0;
+    }
+    if (Math.sqrt(sumSq / FFT_SIZE) < VOICED_RMS) {
+      bins.push(-1);
+      continue;
+    }
+    fftInPlace(re, im);
+    let best = 1;
+    let bestMag = -1;
+    for (let k = 1; k <= FFT_SIZE / 2; k++) {
+      const m = re[k] * re[k] + im[k] * im[k];
+      if (m > bestMag) {
+        bestMag = m;
+        best = k;
+      }
+    }
+    const hz = best * binHz;
+    bins.push(hz >= VOICED_BAND_HZ[0] && hz <= VOICED_BAND_HZ[1] ? best : -1);
+  }
+  const voiced = bins.filter((b) => b >= 0);
+  const freqs = voiced.map((b) => b * binHz).sort((a, b) => a - b);
+  let pairs = 0;
+  let moving = 0;
+  for (let i = 1; i < bins.length; i++) {
+    if (bins[i] < 0 || bins[i - 1] < 0) continue;
+    pairs++;
+    if (Math.abs(bins[i] - bins[i - 1]) >= MOVE_BINS) moving++;
+  }
+  const p10 = percentile(freqs, 0.1);
+  const p90 = percentile(freqs, 0.9);
+  return {
+    frames: bins.length,
+    voiced: voiced.length,
+    p10,
+    p90,
+    spreadHz: freqs.length > 0 ? p90 - p10 : 0,
+    pairs,
+    moving,
+    movingFraction: pairs > 0 ? moving / pairs : 0,
+    binHz,
+  };
+}
+
+function formatSpectral(s) {
+  return (
+    `frames=${s.frames} voiced=${s.voiced} (min ${MIN_VOICED_FRAMES}) ` +
+    `p10=${s.p10.toFixed(0)} Hz p90=${s.p90.toFixed(0)} Hz spread=${s.spreadHz.toFixed(0)} Hz (min ${MIN_SPREAD_HZ}) ` +
+    `moving=${s.moving}/${s.pairs}=${(100 * s.movingFraction).toFixed(1)}% (min ${100 * MIN_MOVING_FRACTION}%, ` +
+    `>= ${MOVE_BINS} bins = ${(MOVE_BINS * s.binHz).toFixed(1)} Hz)`
+  );
+}
+
+/** Returns the list of Requirement 8.2 violations (empty when the check passes). */
+function spectralFailures(s) {
+  const out = [];
+  if (!(s.voiced >= MIN_VOICED_FRAMES)) out.push(`only ${s.voiced} voiced frames (min ${MIN_VOICED_FRAMES})`);
+  if (!(s.spreadHz >= MIN_SPREAD_HZ)) out.push(`p10-p90 spread ${s.spreadHz.toFixed(0)} Hz (min ${MIN_SPREAD_HZ})`);
+  if (!(s.movingFraction >= MIN_MOVING_FRACTION)) {
+    out.push(`moving fraction ${(100 * s.movingFraction).toFixed(1)}% (min ${100 * MIN_MOVING_FRACTION}%)`);
+  }
+  return out;
+}
+
+/** Negative control: a steady tone at `rms` for `seconds` must fail the spectral check. */
+function spectralSelfTest(sampleRate, seconds, rms) {
+  const n = Math.round(sampleRate * seconds);
+  const x = new Float64Array(n);
+  const amp = rms * Math.SQRT2;
+  for (let i = 0; i < n; i++) x[i] = amp * Math.sin((2 * Math.PI * SELF_TEST_TONE_HZ * i) / sampleRate);
+  const s = analyzeBirdSpectrum(x, sampleRate);
+  console.log(`[spectral/self-test ${SELF_TEST_TONE_HZ} Hz sine rms=${rms.toFixed(3)}] ${formatSpectral(s)}`);
+  if (spectralFailures(s).length === 0) failures.push('spectral/self-test: a steady tone passed the bird spectral check');
+}
 
 // ---------------------------------------------------------------------------
 // Part 1 and 2: built page, before and after a trusted gesture
@@ -272,7 +441,7 @@ async function checkModule(browser, url, bundleCode) {
 
   // 13.4: offline renders of the shared graph builder.
   const renders = await page.evaluate(
-    async ({ seconds, sampleRate, seed, gap }) => {
+    async ({ seconds, sampleRate, seed, activity, horizon }) => {
       const A = window.__lnAudio;
       const full = A.computeSafeMix({ wind: 1, creek: 1, birds: 1 }, false);
       const cases = [
@@ -286,17 +455,22 @@ async function checkModule(browser, url, bundleCode) {
         const ctx = new OfflineAudioContext(2, Math.round(seconds * sampleRate), sampleRate);
         const graph = A.buildAudioGraph(ctx, A.createLoopBuffers(ctx, seed), { mix: c.mix });
         graph.start(0);
-        let phrases = 0;
+        let events = 0;
+        let songs = 0;
         if (c.birds) {
-          // Planned phrases back to back (no two phrases overlap, as in the live 5-14 s plan),
-          // so the echo tails stack up as densely as the bird bound allows.
+          // The live day plan leaves 5-14 s between onsets, which would leave a 4 s render
+          // mostly silent. So the planned events are re-timed back to back: each starts
+          // BIRD_EVENT_GAP_S after the previous one ends (events never overlap, as in the live
+          // plan), and the reverb tails of consecutive songs stack as densely as the live
+          // scheduler allows.
           let t = 0.1;
-          for (const p of A.planBirdPhrases(seed, 600)) {
+          for (const e of A.planBirdEvents(seed, horizon, activity)) {
             if (t > seconds - 0.5) break;
-            const end = A.scheduleBirdPhrase(graph, p, t);
+            const end = A.scheduleBirdEvent(graph, e, t);
             if (end === null) continue;
-            phrases++;
-            t = end + gap;
+            events++;
+            songs += e.songs.length;
+            t = end + A.BIRD_EVENT_GAP_S;
           }
         }
         const buf = await ctx.startRendering();
@@ -318,10 +492,20 @@ async function checkModule(browser, url, bundleCode) {
             n++;
           }
         }
+        // The bird solo is also returned as a mono (L+R)/2 downmix for the spectral check.
+        let mono = null;
+        if (c.name === 'solo-birds') {
+          const l = buf.getChannelData(0);
+          const r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
+          mono = new Array(l.length);
+          for (let i = 0; i < l.length; i++) mono[i] = 0.5 * (l[i] + r[i]);
+        }
         out.push({
           name: c.name,
+          mono,
           solo: c.name.startsWith('solo-'),
-          phrases,
+          events,
+          songs,
           duration: buf.duration,
           sampleRate: buf.sampleRate,
           peak,
@@ -332,7 +516,13 @@ async function checkModule(browser, url, bundleCode) {
       }
       return out;
     },
-    { seconds: RENDER_SECONDS, sampleRate: RENDER_SAMPLE_RATE, seed: RENDER_SEED, gap: BIRD_GAP_S },
+    {
+      seconds: RENDER_SECONDS,
+      sampleRate: RENDER_SAMPLE_RATE,
+      seed: RENDER_SEED,
+      activity: BIRD_ACTIVITY,
+      horizon: BIRD_PLAN_HORIZON_S,
+    },
   );
   const peakLimit = MASTER_CEILING + PEAK_MARGIN;
   for (const r of renders) {
@@ -341,12 +531,19 @@ async function checkModule(browser, url, bundleCode) {
     console.log(
       `[offline/${r.name}] ${r.duration.toFixed(2)} s @ ${r.sampleRate} Hz peak=${fmt(r.peak)} (${peakDb.toFixed(1)} dBFS) ` +
         `rms=${fmt(r.rms)} (${rmsDb.toFixed(1)} dBFS) NaN/Inf=${r.nonFinite}` +
-        (r.phrases > 0 ? ` birdPhrases=${r.phrases}` : ''),
+        (r.events > 0 ? ` birdEvents=${r.events} birdSongs=${r.songs}` : ''),
     );
     if (!(r.duration >= 3)) failures.push(`offline/${r.name}: rendered only ${r.duration} s`);
     if (r.nonFinite !== 0) failures.push(`offline/${r.name}: ${r.nonFinite} non-finite samples`);
     if (!(r.peak <= peakLimit)) failures.push(`offline/${r.name}: peak ${r.peak} exceeds ${peakLimit}`);
+    if (r.name === 'solo-birds' && r.events === 0) failures.push(`offline/${r.name}: no bird event was scheduled`);
     if (r.solo && !(r.rms > MIN_SOLO_RMS)) failures.push(`offline/${r.name}: layer is silent (rms ${r.rms})`);
+    if (r.mono) {
+      const s = analyzeBirdSpectrum(Float64Array.from(r.mono), r.sampleRate);
+      console.log(`[spectral/${r.name}] ${formatSpectral(s)}`);
+      for (const f of spectralFailures(s)) failures.push(`spectral/${r.name}: ${f}`);
+      spectralSelfTest(r.sampleRate, r.duration, r.rms);
+    }
   }
   for (const m of consoleLog) failures.push(`module: ${m}`);
   await page.close();
@@ -368,7 +565,7 @@ const browser = await chromium.launch({
 
 try {
   const bundleCode = await bundleSoundscape();
-  console.log(`[bundle] soundscape + audioMath IIFE: ${bundleCode.length} bytes`);
+  console.log(`[bundle] soundscape + audioMath + birdSong IIFE: ${bundleCode.length} bytes`);
   await checkBuiltPage(browser, url);
   await checkModule(browser, url, bundleCode);
 } catch (err) {

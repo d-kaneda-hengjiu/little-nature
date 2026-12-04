@@ -1,106 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import {
-  BIRD_ATTACK_S,
-  BIRD_FREQ_MAX,
-  BIRD_FREQ_MIN,
-  BIRD_IOI_MAX_S,
-  BIRD_IOI_MIN_S,
-  BIRD_NOTES_MAX,
-  BIRD_NOTES_MIN,
-  BIRD_RELEASE_S,
   CREEK_FAR,
   CREEK_GAIN_FLOOR,
   CREEK_PAN_MAX,
   CREEK_PAN_RADIUS,
-  birdNoteEnvelope,
   creekControl,
-  planBirdPhrases,
   type CameraPose,
 } from '../../src/math/audioMath';
 import { A1, A2, K1, K2, cxOf } from '../../src/math/terrainHeight';
 
 const RUNS = { numRuns: 200 };
-const TIME_EPS = 1e-9;
-const SEED = fc.integer({ min: -(2 ** 31), max: 2 ** 31 - 1 });
-const HORIZON = fc.double({ min: 0, max: 600, noNaN: true });
-
-describe('bird planner properties', () => {
-  /**
-   * Feature: 04-procedural-soundscape, Property 5: Bird planner is deterministic and in spec
-   * **Validates: Requirements 5.1, 5.2, 5.3, 5.4, 5.5**
-   */
-  it('Property 5: phrases are ordered, spaced, and well formed', () => {
-    fc.assert(
-      fc.property(SEED, HORIZON, (seed, horizon) => {
-        const phrases = planBirdPhrases(seed, horizon);
-        let prevOnset = 0; // the first onset is measured from time 0
-        for (const phrase of phrases) {
-          const ioi = phrase.onsetSec - prevOnset;
-          expect(ioi).toBeGreaterThanOrEqual(BIRD_IOI_MIN_S - TIME_EPS);
-          expect(ioi).toBeLessThanOrEqual(BIRD_IOI_MAX_S + TIME_EPS);
-          expect(phrase.onsetSec).toBeLessThanOrEqual(horizon);
-          prevOnset = phrase.onsetSec;
-
-          expect(phrase.pan).toBeGreaterThanOrEqual(-1);
-          expect(phrase.pan).toBeLessThanOrEqual(1);
-
-          const n = phrase.notes.length;
-          expect(n).toBeGreaterThanOrEqual(BIRD_NOTES_MIN);
-          expect(n).toBeLessThanOrEqual(BIRD_NOTES_MAX);
-
-          for (let k = 0; k < n; k++) {
-            const note = phrase.notes[k]!;
-            expect(note.freqHz).toBeGreaterThanOrEqual(BIRD_FREQ_MIN);
-            expect(note.freqHz).toBeLessThanOrEqual(BIRD_FREQ_MAX);
-            expect(note.peakGain).toBeGreaterThan(0);
-            expect(note.peakGain).toBeLessThanOrEqual(1);
-            expect(note.startSec).toBeGreaterThanOrEqual(0);
-            if (k > 0) {
-              const prev = phrase.notes[k - 1]!;
-              // Notes within a phrase never overlap.
-              expect(note.startSec).toBeGreaterThanOrEqual(prev.startSec + prev.durationSec);
-            }
-
-            const env = birdNoteEnvelope(note);
-            expect(env[0]!.gain).toBe(0);
-            expect(env[env.length - 1]!.gain).toBe(0);
-            expect(env[0]!.timeSec).toBe(note.startSec);
-            expect(env[env.length - 1]!.timeSec).toBeCloseTo(note.startSec + note.durationSec, 9);
-            for (let i = 1; i < env.length; i++) {
-              expect(env[i]!.timeSec).toBeGreaterThanOrEqual(env[i - 1]!.timeSec);
-            }
-            const peak = Math.max(...env.map((p) => p.gain));
-            expect(peak).toBe(note.peakGain);
-            // BIRD_ATTACK_S rise and BIRD_RELEASE_S fall.
-            expect(env[1]!.timeSec - env[0]!.timeSec).toBeCloseTo(BIRD_ATTACK_S, 9);
-            expect(env[env.length - 1]!.timeSec - env[env.length - 2]!.timeSec).toBeCloseTo(
-              BIRD_RELEASE_S,
-              9,
-            );
-          }
-        }
-      }),
-      RUNS,
-    );
-  });
-
-  it('Property 5: planning is deterministic per seed and prefix-stable across horizons', () => {
-    fc.assert(
-      fc.property(SEED, HORIZON, HORIZON, (seed, h1, h2) => {
-        const lo = Math.min(h1, h2);
-        const hi = Math.max(h1, h2);
-        const a = planBirdPhrases(seed, hi);
-        expect(planBirdPhrases(seed, hi)).toEqual(a);
-        const short = planBirdPhrases(seed, lo);
-        expect(a.slice(0, short.length)).toEqual(short);
-        // Everything past the shorter plan starts after its horizon.
-        for (const p of a.slice(short.length)) expect(p.onsetSec).toBeGreaterThan(lo);
-      }),
-      RUNS,
-    );
-  });
-});
 
 /*
  * Lipschitz constants for creekControl, derived from its formula:

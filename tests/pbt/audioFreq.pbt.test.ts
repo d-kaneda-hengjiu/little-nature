@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import {
-  BIRD_FREQ_MAX,
-  BIRD_FREQ_MIN,
   FREQ_MAX,
   FREQ_MIN,
   NYQUIST_MARGIN,
@@ -12,7 +10,6 @@ import {
   WIND_CUTOFF_MIN,
   clampFrequency,
   maxFrequency,
-  planBirdPhrases,
   windCutoff,
   windLfoWiring,
   type WindFilter,
@@ -101,28 +98,6 @@ describe('audio frequency properties', () => {
         expect(windCutoff(-Math.PI / 2, which, sr)).toBeCloseTo(WIND_CUTOFF_MIN, 9);
         expect(windCutoff(Math.PI / 2, which, sr)).toBeCloseTo(WIND_CUTOFF_MAX, 9);
       }),
-      RUNS,
-    );
-  });
-
-  it('Property 2: every bird note frequency is in band at every supported rate', () => {
-    fc.assert(
-      fc.property(
-        fc.integer({ min: -(2 ** 31), max: 2 ** 31 - 1 }),
-        fc.double({ min: 0, max: 300, noNaN: true }),
-        SAMPLE_RATE,
-        (seed, horizon, sr) => {
-          for (const phrase of planBirdPhrases(seed, horizon)) {
-            for (const note of phrase.notes) {
-              expectInBand(note.freqHz, sr);
-              expect(note.freqHz).toBeGreaterThanOrEqual(BIRD_FREQ_MIN);
-              expect(note.freqHz).toBeLessThanOrEqual(BIRD_FREQ_MAX);
-              // Already clamped: clamping again at this rate changes nothing.
-              expect(clampFrequency(note.freqHz, sr)).toBe(note.freqHz);
-            }
-          }
-        },
-      ),
       RUNS,
     );
   });

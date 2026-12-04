@@ -8,7 +8,31 @@ import { Euler, PerspectiveCamera, type WebGLRenderer } from 'three';
 import { DRAG_LOOK_RAD_PER_PX, TOUCH_WALK_DEADZONE_PX, createAmbientRig } from '../../src/camera/ambientRig';
 import { corridorDistance } from '../../src/math/cameraCorridor';
 import { placeTrees } from '../../src/math/floraPlacement';
-import { MANUAL_BAND_LIMIT, buildTrunkObstacles } from '../../src/math/manualCamera';
+import {
+  GAZE_DROP,
+  LOOK_AHEAD,
+  buildCameraSpline,
+  cruiseSpeed,
+  sampleSplineByArc,
+  wrapArc,
+} from '../../src/math/cameraMath';
+import {
+  MANUAL_BAND_LIMIT,
+  RETURN_TARGET_RATE_MAX,
+  advanceReturn,
+  buildTrunkObstacles,
+  createManualState,
+  createReturnState,
+} from '../../src/math/manualCamera';
+import {
+  MAX_DT,
+  PATH_PITCH_MAX,
+  PATH_PITCH_MIN,
+  VIEW_RATE_MAX,
+  anglesToward,
+  guardedPosition,
+  wrapAngle,
+} from '../../src/math/rigMath';
 import type { AmbientRig } from '../../src/scene/types';
 
 const DT = 0.05;
@@ -343,5 +367,60 @@ describe('trunk obstacles', () => {
     for (const o of obstacles) {
       expect(corridorDistance(o.x, o.z) + o.radius).toBeLessThan(MANUAL_BAND_LIMIT);
     }
+  });
+});
+// ---------- rejoin timing (Requirements 8.6, 8.7) ----------
+describe('rejoin timing', () => {
+  const spline = buildCameraSpline();
+  const ctx = { spline, obstacles: buildTrunkObstacles(placeTrees()), bandLimit: MANUAL_BAND_LIMIT };
+  /** Along-path look of the glide target at `arc` (mirrors manualCamera's pathAngles). */
+  const glideAngles = (arc: number) => {
+    const pos = guardedPosition(spline, arc);
+    const a = sampleSplineByArc(spline, arc + LOOK_AHEAD);
+    const r = anglesToward(pos, { x: a.x, y: a.y - GAZE_DROP, z: a.z })!;
+    return { yaw: wrapAngle(r.yaw), pitch: Math.min(PATH_PITCH_MAX, Math.max(PATH_PITCH_MIN, r.pitch)) };
+  };
+
+  it('bounds the glide target angular rate by RETURN_TARGET_RATE_MAX', () => {
+    const h = 0.01;
+    const n = 40_000;
+    let max = 0;
+    for (let i = 0; i < n; i++) {
+      const s = (i / n) * spline.length;
+      const p = glideAngles(s);
+      const q = glideAngles(wrapArc(spline, s + h));
+      const v = Math.max(cruiseSpeed(spline, s), cruiseSpeed(spline, wrapArc(spline, s + h)));
+      max = Math.max(max, (Math.hypot(wrapAngle(q.yaw - p.yaw), q.pitch - p.pitch) / h) * v);
+    }
+    expect(max).toBeGreaterThan(0);
+    expect(max).toBeLessThan(RETURN_TARGET_RATE_MAX);
+  });
+
+  it('finishes a near-180-degree glide rejoin within the planned duration plus one frame', () => {
+    // Regression: the moving target crosses the antipode of the manual view mid-rejoin. The old
+    // re-wrapped blend flipped the turn direction there and finished 2.8 s late.
+    const from = createManualState(
+      { position: { x: -31.321060947137703, y: 5.050895933903753, z: -79.22577171479726 }, yaw: 0, pitch: -0.6981317007977318 },
+      ctx,
+    );
+    const pattern = [0.0025, 0.0004, 0.0054, 0.0009, 0.0046, 0.0129, 0.0052, 0.05];
+    const r0 = createReturnState(from, spline, 'glide');
+    let s = r0;
+    let prevYaw = from.yaw;
+    let prevPitch = from.pitch;
+    let acc = 0;
+    let done = false;
+    for (let i = 0; !done && acc <= r0.duration + 5; i++) {
+      const dt = pattern[i % pattern.length]!;
+      const o = advanceReturn(s, spline, dt);
+      acc += dt;
+      expect(Math.hypot(wrapAngle(o.yaw - prevYaw), o.pitch - prevPitch)).toBeLessThanOrEqual(VIEW_RATE_MAX * dt + 1e-9);
+      prevYaw = o.yaw;
+      prevPitch = o.pitch;
+      s = o.state;
+      done = o.done;
+    }
+    expect(done).toBe(true);
+    expect(acc).toBeLessThanOrEqual(r0.duration + MAX_DT + 1e-9);
   });
 });

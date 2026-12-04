@@ -1,0 +1,362 @@
+{
+  "pbtResults": {
+    "1.7 Write property tests in `tests/pbt/birdSpace.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796367149458
+    },
+    "1.5 Write property tests in `tests/pbt/birdSyllable.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796367156738
+    },
+    "1.6 Write property tests in `tests/pbt/birdSong.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796367189052
+    }
+  },
+  "executionHistory": {
+    "1.1 Update the bird peak bound in `src/math/audioMath.ts`": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969655
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365977348
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796366147578
+      }
+    ],
+    "1.2 Create `src/math/birdSong.ts` with types, tables, and syllable functions": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969681
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796366154119
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796366489812
+      }
+    ],
+    "1.3 Add the distance map, air filter coefficient, and reverb impulse to `src/math/birdSong.ts`": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969701
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796366496810
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796366713007
+      }
+    ],
+    "1.4 Add the event planner and the completion cue to `src/math/birdSong.ts`": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969721
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796366719636
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796367038986
+      }
+    ],
+    "1.5 Write property tests in `tests/pbt/birdSyllable.pbt.test.ts`": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969739
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796367048380
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796367211554
+      }
+    ],
+    "1.6 Write property tests in `tests/pbt/birdSong.pbt.test.ts`": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969759
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796367049300
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796367212560
+      }
+    ],
+    "1.7 Write property tests in `tests/pbt/birdSpace.pbt.test.ts`": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969794
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796367050324
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796367213561
+      }
+    ],
+    "1.8 Write unit tests in `tests/unit/birdSong.test.ts`": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969810
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796367050882
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796367214370
+      }
+    ],
+    "2. Checkpoint - Ensure all pure-math tests pass": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969826
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796367222003
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796367946878
+      }
+    ],
+    "3.1 Replace the echo with the reverb in `buildAudioGraph`": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969844
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796367956469
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796368105242
+      }
+    ],
+    "3.2 Implement song scheduling in `src/audio/soundscape.ts`": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969863
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796368112152
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796368436329
+      }
+    ],
+    "3.3 Switch the scheduler to events and add the activity API": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969880
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796368443050
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796368580383
+      }
+    ],
+    "3.4 Update graph and scheduling unit tests in `tests/unit/soundscape.test.ts`": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969897
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796368588771
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796368856120
+      }
+    ],
+    "3.5 Add activity, cue, duck, and dispose unit tests in `tests/unit/soundscape.test.ts`": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969918
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796368864270
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796369115302
+      }
+    ],
+    "4. Checkpoint - Ensure all unit and property tests pass": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969936
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796369122618
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796369331798
+      }
+    ],
+    "5.1 Switch `scripts/verify-audio.mjs` to bird events": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969953
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796369339488
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796369422602
+      }
+    ],
+    "5.2 Add the bird spectral sanity check to `scripts/verify-audio.mjs`": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969973
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796369429930
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796369652494
+      }
+    ],
+    "6. Remove the old bird planner and delay helpers": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365969996
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796369430212
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796369653419
+      }
+    ],
+    "7. Final checkpoint - Ensure all tests and checks pass": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796365970018
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796369661935
+      },
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796369823763
+      }
+    ],
+    "1. Implement the bird song math": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796367214405
+      }
+    ],
+    "3. Update the soundscape bird layer": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796369115337
+      }
+    ],
+    "5. Update headless audio verification": [
+      {
+        "executionId": "f90ecd1d-ac2a-4611-8a40-b722f3883160",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796369652534
+      }
+    ]
+  }
+}

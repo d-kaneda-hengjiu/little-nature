@@ -3,11 +3,15 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   BIRD_BUDGET,
+  BIRD_DRY_MAX,
   BIRD_PEAK,
+  BIRD_SEND_MAX,
+  BIRD_VOICE_PEAK,
   CREEK_BUDGET,
   DEFAULT_LEVELS,
-  DELAY_FEEDBACK_MAX,
   FREQ_MAX,
+  HARMONIC_MAX_GAIN,
+  REVERB_L1,
   FREQ_MIN,
   MASTER_CEILING,
   WIND_BUDGET,
@@ -54,9 +58,14 @@ describe('mix constants (Requirements 3.3, 6.2)', () => {
     expect(WIND_BUDGET + CREEK_BUDGET + BIRD_BUDGET).toBeCloseTo(0.85, 12);
   });
 
-  it('BIRD_PEAK equals 1 / (1 - 0.45)', () => {
-    expect(DELAY_FEEDBACK_MAX).toBe(0.45);
-    expect(BIRD_PEAK).toBeCloseTo(1 / (1 - 0.45), 12);
+  it('BIRD_PEAK equals (1 + 0.12) * (1 + 0.6 * 1) = 1.792 (spec 04b)', () => {
+    expect(HARMONIC_MAX_GAIN).toBe(0.12);
+    expect(BIRD_DRY_MAX).toBe(1);
+    expect(BIRD_SEND_MAX).toBe(0.6);
+    expect(REVERB_L1).toBe(1);
+    expect(BIRD_VOICE_PEAK).toBe(1 + HARMONIC_MAX_GAIN);
+    expect(BIRD_PEAK).toBe(BIRD_VOICE_PEAK * (BIRD_DRY_MAX + BIRD_SEND_MAX * REVERB_L1));
+    expect(BIRD_PEAK).toBeCloseTo(1.792, 12);
   });
 
   it('DEFAULT_LEVELS are wind 0.35, creek 0.22, birds 0.18', () => {

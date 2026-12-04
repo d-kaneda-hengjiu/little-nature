@@ -7,6 +7,10 @@
  *
  * Requirements: 3.5, 6.1, 7.1, 7.3, 7.4, 9.1, 9.2, 9.3, 9.4, 10.1, 10.5, 10.7, 10.8, 11.2,
  * 11.3, 11.5, 13.1.
+ *
+ * Spec 04b (task 3.4): the fake also models ConvolverNode, IIRFilterNode, and
+ * `setValueCurveAtTime` (throwing on overlap like a real engine); Requirements 3.3, 3.4, 3.6,
+ * 5.2, 5.3, 7.3.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -14,25 +18,44 @@ import {
   MB_BIRD_DUCK,
   MB_CREEK_DUCK,
   MB_WIND_BREATHE,
+  BIRD_STOP_PAD_S,
+  CUE_DELAY_S,
+  CUE_GAP_S,
   buildAudioGraph,
-  completionCuePhrase,
   createLoopBuffers,
   createSoundscape,
   rampParam,
+  scheduleBirdEvent,
+  scheduleBirdSong,
   type AudioContextCtor,
+  type AudioGraph,
+  type LoopBuffers,
   type SoundscapeState,
   type VisibilitySource,
 } from '../../src/audio/soundscape';
 import {
   DEFAULT_LEVELS,
-  DELAY_FEEDBACK_MAX,
   MB_DUCK_TAU,
   RAMP_TAU,
   computeSafeMix,
   creekControl,
+  maxFrequency,
   safeRampTau,
   type CameraPose,
 } from '../../src/math/audioMath';
+import {
+  ACTIVITY_PROFILES,
+  BIRD_EVENT_GAP_S,
+  REVERB_LEN_S,
+  birdDistanceControl,
+  completionCueSong,
+  harmonicAllowed,
+  onePoleCoefficient,
+  planBirdEvents,
+  songCarsonBounds,
+  type BirdActivity,
+  type BirdSong,
+} from '../../src/math/birdSong';
 import { cxOf } from '../../src/math/terrainHeight';
 import type { ExperienceApi, ExperienceEvent, ExperienceState } from '../../src/scene/types';
 
@@ -49,7 +72,15 @@ type ParamOp =
   | 'linearRampToValueAtTime'
   | 'exponentialRampToValueAtTime'
   | 'cancelScheduledValues'
-  | 'cancelAndHoldAtTime';
+  | 'cancelAndHoldAtTime'
+  | 'setValueCurveAtTime';
+
+/** One recorded `setValueCurveAtTime` segment. */
+interface CurveSegment {
+  readonly values: Float32Array;
+  readonly start: number;
+  readonly duration: number;
+}
 
 interface ParamCall {
   readonly op: ParamOp;
@@ -59,8 +90,18 @@ interface ParamCall {
   readonly seq: number;
 }
 
+/**
+ * Fake AudioParam. Like a real engine (Web Audio spec, `setValueCurveAtTime`), it throws a
+ * NotSupportedError when a new automation event falls inside an existing curve's closed
+ * interval [start, start + duration], or when a new curve's interval contains an existing
+ * event or overlaps another curve. Cancellation removes events at or after the cancel time.
+ */
 class FakeParam {
   readonly log: ParamCall[] = [];
+  /** Every curve still scheduled (cancellation removes or truncates them). */
+  readonly curves: CurveSegment[] = [];
+  /** Times of the other timed automation events still scheduled. */
+  private readonly eventTimes: number[] = [];
   private v: number;
   constructor(
     private readonly ctx: FakeAudioContext,
@@ -71,6 +112,12 @@ class FakeParam {
   private rec(op: ParamOp, args: number[]): void {
     this.log.push({ op, args, before: this.v, seq: this.ctx.nextSeq() });
   }
+  private addEvent(op: string, t: number): void {
+    if (this.curves.some((c) => t >= c.start && t <= c.start + c.duration)) {
+      throw new Error(`NotSupportedError: ${op} at ${t} overlaps a value curve`);
+    }
+    this.eventTimes.push(t);
+  }
   get value(): number {
     return this.v;
   }
@@ -79,28 +126,58 @@ class FakeParam {
     this.v = x;
   }
   setValueAtTime(x: number, t: number): this {
+    this.addEvent('setValueAtTime', t);
     this.rec('setValueAtTime', [x, t]);
     this.v = x;
     return this;
   }
   setTargetAtTime(x: number, t: number, tau: number): this {
+    this.addEvent('setTargetAtTime', t);
     this.rec('setTargetAtTime', [x, t, tau]);
     return this;
   }
   linearRampToValueAtTime(x: number, t: number): this {
+    this.addEvent('linearRampToValueAtTime', t);
     this.rec('linearRampToValueAtTime', [x, t]);
     return this;
   }
   exponentialRampToValueAtTime(x: number, t: number): this {
+    this.addEvent('exponentialRampToValueAtTime', t);
     this.rec('exponentialRampToValueAtTime', [x, t]);
     return this;
   }
+  setValueCurveAtTime(values: Float32Array | number[], start: number, duration: number): this {
+    if (values.length < 2) throw new Error('InvalidStateError: curve needs at least 2 values');
+    if (!(duration > 0) || !Number.isFinite(start) || start < 0) throw new RangeError('RangeError: bad curve time');
+    const end = start + duration;
+    if (this.curves.some((c) => start <= c.start + c.duration && c.start <= end)) {
+      throw new Error(`NotSupportedError: curve [${start}, ${end}] overlaps a value curve`);
+    }
+    if (this.eventTimes.some((t) => t >= start && t <= end)) {
+      throw new Error(`NotSupportedError: curve [${start}, ${end}] contains an automation event`);
+    }
+    this.curves.push({ values: Float32Array.from(values), start, duration });
+    this.rec('setValueCurveAtTime', [start, duration, values.length]);
+    return this;
+  }
+  private cancelFrom(t: number, hold: boolean): void {
+    for (let i = this.curves.length - 1; i >= 0; i--) {
+      const c = this.curves[i]!;
+      if (c.start >= t) this.curves.splice(i, 1);
+      else if (hold && t < c.start + c.duration) this.curves[i] = { ...c, duration: t - c.start };
+    }
+    for (let i = this.eventTimes.length - 1; i >= 0; i--) {
+      if (this.eventTimes[i]! >= t) this.eventTimes.splice(i, 1);
+    }
+  }
   cancelScheduledValues(t: number): this {
     this.rec('cancelScheduledValues', [t]);
+    this.cancelFrom(t, false);
     return this;
   }
   cancelAndHoldAtTime(t: number): this {
     this.rec('cancelAndHoldAtTime', [t]);
+    this.cancelFrom(t, true);
     return this;
   }
 }
@@ -111,9 +188,15 @@ type NodeKind =
   | 'biquad'
   | 'bufferSource'
   | 'panner'
-  | 'delay'
+  | 'convolver'
+  | 'iir'
   | 'oscillator'
   | 'compressor';
+
+/** Node kinds the soundscape may create (spec 04 Requirement 13.1; spec 04b Requirement 7.7). */
+const ALLOWED_KINDS: readonly NodeKind[] = [
+  'destination', 'gain', 'biquad', 'bufferSource', 'panner', 'convolver', 'iir', 'oscillator', 'compressor',
+];
 
 class FakeNode {
   readonly outputs: (FakeNode | FakeParam)[] = [];
@@ -143,6 +226,7 @@ class FakeNode {
 
 class FakeScheduled extends FakeNode {
   readonly startCalls: number[][] = [];
+  readonly stopArgs: number[][] = [];
   stopCalls = 0;
   onended: (() => void) | null = null;
   start(...args: number[]): void {
@@ -150,8 +234,9 @@ class FakeScheduled extends FakeNode {
     this.startCalls.push(args);
     this.ctx.noteStart();
   }
-  stop(): void {
+  stop(...args: number[]): void {
     this.stopCalls++;
+    this.stopArgs.push(args);
   }
 }
 
@@ -198,13 +283,31 @@ class FakePanner extends FakeNode {
   }
 }
 
-class FakeDelay extends FakeNode {
-  readonly delayTime = new FakeParam(this.ctx, 0);
+class FakeConvolver extends FakeNode {
+  /** Web Audio default is true; the builder must set false before assigning the buffer. */
+  normalize = true;
+  /** `normalize` at the moment each buffer was assigned. */
+  readonly normalizeAtBufferSet: boolean[] = [];
+  private buf: FakeBuffer | null = null;
+  constructor(ctx: FakeAudioContext) {
+    super(ctx, 'convolver');
+  }
+  get buffer(): FakeBuffer | null {
+    return this.buf;
+  }
+  set buffer(b: FakeBuffer | null) {
+    this.normalizeAtBufferSet.push(this.normalize);
+    this.buf = b;
+  }
+}
+
+class FakeIIRFilter extends FakeNode {
   constructor(
     ctx: FakeAudioContext,
-    readonly maxDelayTime: number,
+    readonly feedforward: readonly number[],
+    readonly feedback: readonly number[],
   ) {
-    super(ctx, 'delay');
+    super(ctx, 'iir');
   }
 }
 
@@ -242,7 +345,9 @@ class FakeAudioContext {
   static instances: FakeAudioContext[] = [];
   static constructorArgs: unknown[][] = [];
 
-  readonly sampleRate = SAMPLE_RATE;
+  /** Sample rate for contexts constructed by tests; the soundscape constructs with options only. */
+  static nextSampleRate = SAMPLE_RATE;
+  readonly sampleRate = FakeAudioContext.nextSampleRate;
   currentTime = 0;
   state: 'suspended' | 'running' | 'closed' = 'suspended';
   readonly nodes: FakeNode[] = [];
@@ -288,8 +393,16 @@ class FakeAudioContext {
   createStereoPanner(): FakePanner {
     return new FakePanner(this);
   }
-  createDelay(max = 1): FakeDelay {
-    return new FakeDelay(this, max);
+  createConvolver(): FakeConvolver {
+    return new FakeConvolver(this);
+  }
+  createIIRFilter(feedforward: number[], feedback: number[]): FakeIIRFilter {
+    return new FakeIIRFilter(this, [...feedforward], [...feedback]);
+  }
+  /** The spec 04 echo is gone (spec 04b N4); any DelayNode is a regression. */
+  createDelay(): never {
+    this.forbidden.push('createDelay');
+    throw new Error('DelayNode is no longer part of the graph');
   }
   createOscillator(): FakeOscillator {
     return new FakeOscillator(this);
@@ -410,15 +523,45 @@ function graphHandles(ctx: FakeAudioContext) {
   const windGain = gains.find((g) => master && g.outputs.includes(master) && g.inputs.some((i) => i instanceof FakeBiquad));
   const creekGain = gains.find((g) => master && g.outputs.includes(master) && g.inputs.some((i) => i instanceof FakePanner));
   const creekPanner = creekGain?.inputs.find((i): i is FakePanner => i instanceof FakePanner);
-  const birdGain = gains.find((g) => g.outputs.some((o) => o instanceof FakeDelay));
-  const feedback = gains.find(
-    (g) => g.inputs.some((i) => i instanceof FakeDelay) && g.outputs.some((o) => o instanceof FakeDelay),
-  );
+  // Bird layer: reverb (ConvolverNode) -> bird gain -> master.
+  const reverb = persistent.find((n): n is FakeConvolver => n instanceof FakeConvolver);
+  const birdGain = gains.find((g) => master && g.outputs.includes(master) && reverb !== undefined && g.inputs.includes(reverb));
   const compressor = persistent.find((n): n is FakeCompressor => n instanceof FakeCompressor);
-  if (!master || !windGain || !creekGain || !creekPanner || !birdGain || !feedback || !compressor) {
+  if (!master || !windGain || !creekGain || !creekPanner || !birdGain || !reverb || !compressor) {
     throw new Error('graph topology not found');
   }
-  return { persistent, master, windGain, creekGain, creekPanner, birdGain, feedback, compressor };
+  return { persistent, master, windGain, creekGain, creekPanner, birdGain, reverb, compressor };
+}
+
+/** Small placeholder loop buffers plus a real-size 2-channel reverb buffer, cheap at any rate. */
+function cheapBuffers(ctx: FakeAudioContext): LoopBuffers {
+  const sr = ctx.sampleRate;
+  const asBuf = (b: FakeBuffer): AudioBuffer => b as unknown as AudioBuffer;
+  return {
+    wind: asBuf(ctx.createBuffer(1, 1024, sr)),
+    creek: asBuf(ctx.createBuffer(2, 1024, sr)),
+    reverb: asBuf(ctx.createBuffer(2, Math.round(REVERB_LEN_S * sr), sr)),
+  };
+}
+
+/** A started graph on a fresh fake context at `sampleRate`. */
+function birdGraph(sampleRate = SAMPLE_RATE): { ctx: FakeAudioContext; graph: AudioGraph } {
+  FakeAudioContext.nextSampleRate = sampleRate;
+  const ctx = new FakeAudioContext();
+  FakeAudioContext.nextSampleRate = SAMPLE_RATE;
+  const graph = buildAudioGraph(asCtx(ctx), cheapBuffers(ctx));
+  graph.start();
+  return { ctx, graph };
+}
+
+/** Every song of a planned hour for each activity (deterministic). */
+function plannedSongs(seed: number, activities: readonly BirdActivity[] = ['dawn', 'day', 'dusk', 'night']): BirdSong[] {
+  return activities.flatMap((a) => planBirdEvents(seed, 3600, a).flatMap((e) => e.songs));
+}
+
+/** Nodes created by one `scheduleBirdSong` call, found by creation sequence. */
+function nodesSince(ctx: FakeAudioContext, seq: number): FakeNode[] {
+  return ctx.nodes.filter((n) => n.createdSeq > seq);
 }
 
 function lastCall(p: FakeParam, op: ParamOp): ParamCall | undefined {
@@ -481,32 +624,50 @@ describe('buildAudioGraph on a fake BaseAudioContext', () => {
     const ctx = new FakeAudioContext();
     const graph = buildAudioGraph(asCtx(ctx), createLoopBuffers(asCtx(ctx), 3));
     graph.start();
+    // Schedule a few songs too, so per-song nodes (IIR air filter, oscillators) are covered.
+    for (const [i, song] of plannedSongs(3, ['day']).slice(0, 5).entries()) {
+      expect(scheduleBirdSong(graph, song, 1 + i * 3)).not.toBeNull();
+    }
     expect(ctx.forbidden).toEqual([]);
     const kinds = new Set(ctx.nodes.map((n) => n.kind));
-    for (const k of kinds) {
-      expect(['destination', 'gain', 'biquad', 'bufferSource', 'panner', 'delay', 'oscillator', 'compressor']).toContain(k);
-    }
+    for (const k of kinds) expect(ALLOWED_KINDS).toContain(k);
+    expect(kinds.has('convolver')).toBe(true);
+    expect(kinds.has('iir')).toBe(true);
   });
 
-  it('builds the wind loop mono and the creek loop stereo at ctx.sampleRate', () => {
+  it('builds the wind loop mono, the creek loop stereo, and a 2-channel 1.2 s reverb impulse at ctx.sampleRate (3.4)', () => {
     const ctx = new FakeAudioContext();
     const buffers = createLoopBuffers(asCtx(ctx), 3);
     expect(buffers.wind.numberOfChannels).toBe(1);
     expect(buffers.creek.numberOfChannels).toBe(2);
-    expect(buffers.wind.sampleRate).toBe(SAMPLE_RATE);
-    expect(buffers.creek.sampleRate).toBe(SAMPLE_RATE);
+    expect(buffers.reverb.numberOfChannels).toBe(2);
+    expect(buffers.reverb.length).toBe(Math.round(REVERB_LEN_S * SAMPLE_RATE));
+    for (const b of [buffers.wind, buffers.creek, buffers.reverb]) expect(b.sampleRate).toBe(SAMPLE_RATE);
+    // A real impulse, not a silent placeholder: both channels carry energy and differ.
+    const l = buffers.reverb.getChannelData(0);
+    const r = buffers.reverb.getChannelData(1);
+    expect(l.some((v) => v !== 0)).toBe(true);
+    expect(r.some((v) => v !== 0)).toBe(true);
+    expect(l.some((v, i) => v !== r[i])).toBe(true);
   });
 
-  it('keeps the feedback gain <= 0.45 even for an out-of-range request (6.1)', () => {
-    for (const fb of [undefined, 0.2, 0.45, 0.9, 5, Number.NaN]) {
-      const ctx = new FakeAudioContext();
-      const graph = buildAudioGraph(asCtx(ctx), createLoopBuffers(asCtx(ctx), 3), { delayFeedback: fb });
-      graph.start();
-      const { feedback } = graphHandles(ctx);
-      expect(feedback.gain.value).toBeLessThanOrEqual(DELAY_FEEDBACK_MAX);
-      expect(feedback.gain.value).toBeLessThan(1);
-      expect(graph.feedbackGain).toBe(feedback.gain.value);
-    }
+  it('wires one ConvolverNode reverb (normalize false before buffer) into the bird gain, with no DelayNode (3.4, 3.6)', () => {
+    const ctx = new FakeAudioContext();
+    const buffers = createLoopBuffers(asCtx(ctx), 3);
+    const graph = buildAudioGraph(asCtx(ctx), buffers);
+    graph.start();
+    const { reverb, birdGain, master } = graphHandles(ctx);
+    expect(ctx.nodes.filter((n) => n instanceof FakeConvolver)).toHaveLength(1);
+    expect(graph.birds.reverb).toBe(reverb as unknown as ConvolverNode);
+    expect(graph.birds.gain).toBe(birdGain as unknown as GainNode);
+    expect(reverb.normalize).toBe(false);
+    expect(reverb.normalizeAtBufferSet).toEqual([false]);
+    expect(reverb.buffer).toBe(buffers.reverb as unknown as FakeBuffer);
+    expect(reverb.buffer?.numberOfChannels).toBe(2);
+    expect(reverb.buffer?.length).toBe(Math.round(REVERB_LEN_S * SAMPLE_RATE));
+    expect(reverb.outputs).toEqual([birdGain]);
+    expect(birdGain.outputs).toEqual([master]);
+    expect(ctx.forbidden).not.toContain('createDelay');
   });
 
   it('configures the compressor as the design D3 safety stage with makeupGain 0 (3.5)', () => {
@@ -549,6 +710,212 @@ describe('rampParam', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Bird songs (spec 04b)
+// ---------------------------------------------------------------------------
+
+describe('fake AudioParam curve rules', () => {
+  it('throws like a real engine when automation falls inside a value curve', () => {
+    const ctx = new FakeAudioContext();
+    const p = new FakeParam(ctx, 0);
+    p.setValueCurveAtTime(new Float32Array([0, 1, 0]), 1, 0.1);
+    expect(() => p.setValueAtTime(0.5, 1.05)).toThrow(/NotSupportedError/);
+    expect(() => p.setValueCurveAtTime(new Float32Array([0, 1]), 1.1, 0.1)).toThrow(/NotSupportedError/);
+    expect(() => p.setValueCurveAtTime(new Float32Array([0, 1]), 0.9, 0.2)).toThrow(/NotSupportedError/);
+    expect(() => p.setValueCurveAtTime(new Float32Array([0, 1]), 1.115, 0.1)).not.toThrow();
+  });
+});
+
+describe('scheduleBirdSong', () => {
+  it('creates 1 or 2 oscillators, one one-pole IIR air filter, and distance-mapped dry/send gains (3.3, 5.3)', () => {
+    const { ctx, graph } = birdGraph();
+    const { birdGain, reverb } = graphHandles(ctx);
+    const songs = plannedSongs(11).slice(0, 40);
+    expect(songs.length).toBe(40);
+    for (const [i, song] of songs.entries()) {
+      const mark = ctx.nextSeq();
+      const t0 = 2 + i * 3;
+      const end = scheduleBirdSong(graph, song, t0);
+      expect(end).toBeCloseTo(t0 + song.durationSec, 9);
+      const created = nodesSince(ctx, mark);
+
+      const oscs = created.filter((n): n is FakeOscillator => n instanceof FakeOscillator);
+      expect(oscs).toHaveLength(harmonicAllowed(song, SAMPLE_RATE) ? 2 : 1);
+      for (const o of oscs) {
+        expect(o.type).toBe('sine');
+        expect(o.startCalls).toEqual([[t0]]);
+        expect(o.stopArgs[0]![0]).toBeCloseTo(end! + BIRD_STOP_PAD_S, 9);
+      }
+
+      const iirs = created.filter((n): n is FakeIIRFilter => n instanceof FakeIIRFilter);
+      expect(iirs).toHaveLength(1);
+      const dist = birdDistanceControl(song.distanceM);
+      const p = onePoleCoefficient(dist.cutoffHz, SAMPLE_RATE);
+      expect(p).toBeGreaterThanOrEqual(0);
+      expect(p).toBeLessThan(1);
+      expect(iirs[0]!.feedforward).toEqual([1 - p]);
+      expect(iirs[0]!.feedback).toEqual([1, -p]);
+
+      // air -> panner -> dry -> birds.gain, and air -> send -> reverb.
+      const air = iirs[0]!;
+      const panner = air.outputs.find((o): o is FakePanner => o instanceof FakePanner);
+      const send = air.outputs.find((o): o is FakeGain => o instanceof FakeGain);
+      expect(panner?.pan.value).toBeCloseTo(song.pan, 12);
+      const dry = panner?.outputs[0] as FakeGain | undefined;
+      expect(dry?.outputs).toEqual([birdGain]);
+      expect(dry?.gain.value).toBeCloseTo(dist.dryGain, 6);
+      expect(send?.outputs).toEqual([reverb]);
+      expect(send?.gain.value).toBeCloseTo(dist.sendGain, 6);
+      // The envelope gain feeds the air filter and starts at 0.
+      const env = air.inputs[0] as FakeGain;
+      expect(env.gain.log[0]).toMatchObject({ op: 'value', args: [0] });
+      expect(oscs[0]!.outputs).toEqual([env]);
+    }
+    expect(ctx.forbidden).toEqual([]);
+  });
+
+  it('writes non-overlapping, in-band value curves for every syllable at 22,050 and 48,000 Hz (5.2)', () => {
+    for (const sr of [22_050, 48_000]) {
+      const { ctx, graph } = birdGraph(sr);
+      const hiBand = maxFrequency(sr);
+      const songs = (['dawn', 'day', 'dusk', 'night'] as const).flatMap((a) => plannedSongs(5, [a]).slice(0, 60));
+      let t = 1;
+      for (const song of songs) {
+        const mark = ctx.nextSeq();
+        const end = scheduleBirdSong(graph, song, t);
+        expect(end).not.toBeNull();
+        t = end! + 0.5;
+        const created = nodesSince(ctx, mark);
+        const oscs = created.filter((n): n is FakeOscillator => n instanceof FakeOscillator);
+        const env = created.find((n): n is FakeGain => n instanceof FakeGain && n.outputs.some((o) => o instanceof FakeIIRFilter))!;
+        const n = song.syllables.length;
+        for (const param of [...oscs.map((o) => o.frequency), env.gain]) {
+          expect(param.curves).toHaveLength(n);
+          const segs = [...param.curves].sort((a, b) => a.start - b.start);
+          for (let i = 1; i < segs.length; i++) {
+            expect(segs[i]!.start).toBeGreaterThan(segs[i - 1]!.start + segs[i - 1]!.duration);
+          }
+        }
+        const range = (segs: readonly CurveSegment[]) => {
+          let min = Infinity;
+          let max = -Infinity;
+          let finite = true;
+          for (const seg of segs) {
+            for (const v of seg.values) {
+              if (!Number.isFinite(v)) finite = false;
+              if (v < min) min = v;
+              if (v > max) max = v;
+            }
+          }
+          return { min, max, finite };
+        };
+        for (const o of oscs) {
+          const r = range(o.frequency.curves);
+          expect(r.finite).toBe(true);
+          expect(r.min).toBeGreaterThanOrEqual(40);
+          expect(r.max).toBeLessThanOrEqual(hiBand);
+        }
+        // Fundamental curves stay inside the song's Carson bound (Float32 tolerance).
+        const { lo, hi } = songCarsonBounds(song);
+        const f = range(oscs[0]!.frequency.curves);
+        expect(f.min).toBeGreaterThanOrEqual(lo * (1 - 1e-6));
+        expect(f.max).toBeLessThanOrEqual(hi * (1 + 1e-6));
+        const g = range(env.gain.curves);
+        expect(g.finite).toBe(true);
+        expect(g.min).toBeGreaterThanOrEqual(0);
+        expect(g.max).toBeLessThanOrEqual(1);
+        for (const seg of env.gain.curves) {
+          expect(seg.values[0]).toBe(0);
+          expect(seg.values[seg.values.length - 1]).toBe(0);
+        }
+      }
+      expect(songs.length).toBeGreaterThan(100);
+    }
+  });
+
+  it('drops the harmonic of a high song at 22,050 Hz but keeps it at 48,000 Hz (5.3)', () => {
+    const limit = maxFrequency(22_050) / 2; // 4961.25 Hz
+    const high = plannedSongs(9, ['day', 'dawn']).find((s) => s.harmonicGain > 0 && songCarsonBounds(s).hi > limit);
+    expect(high).toBeDefined();
+    const song = high!;
+    expect(harmonicAllowed(song, 22_050)).toBe(false);
+    expect(harmonicAllowed(song, 48_000)).toBe(true);
+
+    const low = birdGraph(22_050);
+    const lowMark = low.ctx.nextSeq();
+    expect(scheduleBirdSong(low.graph, song, 1)).not.toBeNull();
+    expect(nodesSince(low.ctx, lowMark).filter((n) => n instanceof FakeOscillator)).toHaveLength(1);
+
+    const hi = birdGraph(48_000);
+    const hiMark = hi.ctx.nextSeq();
+    expect(scheduleBirdSong(hi.graph, song, 1)).not.toBeNull();
+    const created = nodesSince(hi.ctx, hiMark);
+    const oscs = created.filter((n): n is FakeOscillator => n instanceof FakeOscillator);
+    expect(oscs).toHaveLength(2);
+    const [fund, harm] = oscs as [FakeOscillator, FakeOscillator];
+    // The harmonic plays twice the fundamental through a gain of harmonicGain into the envelope.
+    const hGain = harm.outputs[0] as FakeGain;
+    expect(hGain.gain.value).toBeCloseTo(song.harmonicGain, 6);
+    expect(hGain.outputs).toEqual(fund.outputs);
+    fund.frequency.curves.forEach((seg, i) => {
+      const h = harm.frequency.curves[i]!;
+      expect(h.start).toBe(seg.start);
+      seg.values.forEach((v, j) => expect(h.values[j]).toBeCloseTo(2 * v, 0));
+    });
+  });
+
+  it('disconnects every node of the song on ended and leaves the shared graph connected (7.3)', () => {
+    const { ctx, graph } = birdGraph(48_000);
+    const persistent = ctx.nodes.slice();
+    const song = plannedSongs(4, ['day']).find((s) => harmonicAllowed(s, 48_000))!;
+    const mark = ctx.nextSeq();
+    expect(scheduleBirdSong(graph, song, 1)).not.toBeNull();
+    const created = nodesSince(ctx, mark);
+    expect(created.length).toBeGreaterThanOrEqual(8); // 2 osc, harmonic gain, env, air, panner, dry, send
+    expect(created.every((n) => n.disconnectCount === 0)).toBe(true);
+    const fund = created.find((n): n is FakeOscillator => n instanceof FakeOscillator)!;
+    expect(fund.onended).toBeTypeOf('function');
+    fund.onended!();
+    expect(created.every((n) => n.disconnectCount >= 1)).toBe(true);
+    expect(persistent.every((n) => n.disconnectCount === 0)).toBe(true);
+    expect(fund.onended).toBeNull();
+  });
+
+  it('skips a song whose curves the engine rejects, disconnecting its nodes, and returns null', () => {
+    const { ctx, graph } = birdGraph();
+    const base = plannedSongs(2, ['day'])[0]!;
+    const s0 = base.syllables[0]!;
+    // Second syllable starts inside the first: the fake engine throws on the overlap.
+    const bad: BirdSong = { ...base, syllables: [s0, { ...s0, startSec: s0.startSec + s0.durationSec / 2 }] };
+    const mark = ctx.nextSeq();
+    expect(scheduleBirdSong(graph, bad, 1)).toBeNull();
+    const created = nodesSince(ctx, mark);
+    expect(created.length).toBeGreaterThan(0);
+    expect(created.every((n) => n.disconnectCount >= 1)).toBe(true);
+    // The graph still schedules a valid song afterwards.
+    expect(scheduleBirdSong(graph, base, 5)).not.toBeNull();
+  });
+
+  it('scheduleBirdEvent plays call and response in order and returns the last end; a disposed graph schedules nothing', () => {
+    const { ctx, graph } = birdGraph();
+    const event = planBirdEvents(21, 3600, 'dawn').find((e) => e.songs.length === 2)!;
+    expect(event).toBeDefined();
+    const end = scheduleBirdEvent(graph, event, 3);
+    expect(end).toBeCloseTo(3 + event.endSec - event.onsetSec, 9);
+    const starts = ctx.nodes
+      .filter((n): n is FakeOscillator => n instanceof FakeOscillator)
+      .map((o) => o.startCalls[0]![0]!);
+    expect(Math.min(...starts)).toBeCloseTo(3, 9);
+    expect(Math.max(...starts)).toBeCloseTo(3 + event.songs[1]!.onsetSec, 9);
+
+    graph.dispose();
+    const count = ctx.nodes.length;
+    expect(scheduleBirdSong(graph, event.songs[0]!, 10)).toBeNull();
+    expect(scheduleBirdEvent(graph, event, 10)).toBeNull();
+    expect(ctx.nodes).toHaveLength(count);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Lifecycle and API
 // ---------------------------------------------------------------------------
 
@@ -574,7 +941,10 @@ describe('createSoundscape lifecycle', () => {
 
   it('exposes the Soundscape_API (9.1)', () => {
     const ss = createSoundscape({ audioContextCtor: Ctor, visibility: null });
-    for (const k of ['getState', 'subscribe', 'unlock', 'setMuted', 'setLayerLevel', 'getLayerLevels', 'update', 'dispose']) {
+    for (const k of [
+      'getState', 'subscribe', 'unlock', 'setMuted', 'setLayerLevel', 'getLayerLevels',
+      'setBirdActivity', 'getBirdActivity', 'update', 'dispose',
+    ]) {
       expect(typeof (ss as unknown as Record<string, unknown>)[k]).toBe('function');
     }
     ss.dispose();
@@ -649,7 +1019,7 @@ describe('createSoundscape lifecycle', () => {
     }
     experience.emit({ type: 'microbreak-complete' });
 
-    // Bird voices were scheduled (their envelopes legitimately start with setValueAtTime(0)).
+    // Bird songs were scheduled (their short-lived params use value curves, not persistent steps).
     expect(ctx.nodes.some((n) => n instanceof FakeOscillator && n.startCalls.length === 1)).toBe(true);
 
     for (const p of [master.gain, windGain.gain, creekGain.gain, creekPanner.pan, birdGain.gain]) {
@@ -722,7 +1092,9 @@ describe('createSoundscape lifecycle', () => {
 
   it('ducks on still/swell and restores with a soft cue on complete/cancel (11.2, 11.3)', async () => {
     const { ss, ctx, experience } = await unlocked();
-    const { windGain, creekGain, birdGain } = graphHandles(ctx);
+    const { windGain, creekGain, birdGain, reverb } = graphHandles(ctx);
+    // The reverb returns only into birds.gain, so the bird duck also ducks the reverb (spec 04b 7.4).
+    expect(reverb.outputs).toEqual([birdGain]);
     const factor = creekControl(ON_CREEK).gainFactor;
     const tau = safeRampTau(MB_DUCK_TAU);
 
@@ -749,10 +1121,10 @@ describe('createSoundscape lifecycle', () => {
     expectGlide(creekGain.gain, BASE.creek * factor, tau);
     expectGlide(birdGain.gain, BASE.birds, tau);
     expectGlide(windGain.gain, BASE.wind, tau);
-    const cue = completionCuePhrase(7, 0);
-    expect(cue).not.toBeNull();
+    // One cue song: a fundamental plus a harmonic oscillator when the sample rate allows it.
+    const cue = completionCueSong(7, 0);
     const cueOscs = ctx.nodes.filter((n): n is FakeOscillator => n instanceof FakeOscillator).slice(oscBefore);
-    expect(cueOscs).toHaveLength(cue!.notes.length);
+    expect(cueOscs).toHaveLength(harmonicAllowed(cue, SAMPLE_RATE) ? 2 : 1);
     expect(cueOscs.every((o) => (o.startCalls[0]?.[0] ?? 0) >= 30)).toBe(true);
 
     // Cancel after a second duck also restores.
@@ -790,6 +1162,254 @@ describe('createSoundscape lifecycle', () => {
       ss.update(0.016, ON_CREEK);
     }).not.toThrow();
     expect(FakeAudioContext.instances).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Bird activity, completion cue, and dispose (spec 04b task 3.5)
+// ---------------------------------------------------------------------------
+
+/** One scheduled song, identified by its fundamental oscillator (the one feeding the envelope). */
+interface ScheduledSong {
+  readonly osc: FakeOscillator;
+  readonly start: number;
+  /** End of the last syllable (the oscillator stops BIRD_STOP_PAD_S later). */
+  readonly end: number;
+}
+
+/** Every bird oscillator created so far (fundamentals and harmonics). */
+function birdOscillators(ctx: FakeAudioContext): FakeOscillator[] {
+  return ctx.nodes.filter((n): n is FakeOscillator => n instanceof FakeOscillator);
+}
+
+/** Songs scheduled so far, sorted by start time. A fundamental feeds env -> IIR air filter directly. */
+function scheduledSongs(ctx: FakeAudioContext): ScheduledSong[] {
+  return birdOscillators(ctx)
+    .filter((o) => o.outputs[0] instanceof FakeGain && o.outputs[0].outputs.some((x) => x instanceof FakeIIRFilter))
+    .map((osc) => ({ osc, start: osc.startCalls[0]![0]!, end: osc.stopArgs[0]![0]! - BIRD_STOP_PAD_S }))
+    .sort((a, b) => a.start - b.start);
+}
+
+/** Latest scheduled song end (the soundscape's birdBusyUntil), or -Infinity. */
+function busyEnd(ctx: FakeAudioContext): number {
+  return Math.max(Number.NEGATIVE_INFINITY, ...scheduledSongs(ctx).map((s) => s.end));
+}
+
+/** Expects every song to start at least `gap` seconds after the previous one ends. */
+function expectSequential(songs: readonly ScheduledSong[], gap: number): void {
+  for (let i = 1; i < songs.length; i++) {
+    expect(songs[i]!.start).toBeGreaterThanOrEqual(songs[i - 1]!.end + gap - 1e-9);
+  }
+}
+
+/**
+ * Advances the context clock and the 250 ms bird timer together, in 0.25 s steps, until
+ * `until` or until `stop()` returns true after a tick. Returns whether `stop` fired.
+ */
+function runUntil(ctx: FakeAudioContext, until: number, stop?: () => boolean): boolean {
+  while (ctx.currentTime < until - 1e-9) {
+    ctx.currentTime = Math.min(until, ctx.currentTime + 0.25);
+    vi.advanceTimersByTime(250);
+    if (stop?.()) return true;
+  }
+  return false;
+}
+
+/** Unlocks a soundscape (seed 7) after recording `activity` while locked. */
+async function unlockedWith(activity?: BirdActivity) {
+  const experience = makeExperience();
+  const ss = createSoundscape({ audioContextCtor: Ctor, visibility: makeVisibility(false), experience, getPose: () => ON_CREEK, seed: 7 });
+  if (activity !== undefined) ss.setBirdActivity(activity);
+  ss.unlock();
+  await flush();
+  const ctx = FakeAudioContext.instances.at(-1)!;
+  expect(ctx.state).toBe('running');
+  return { ss, ctx, experience };
+}
+
+describe('bird activity (spec 04b 4.3 to 4.7)', () => {
+  it('defaults to day, records valid values while locked, and ignores invalid values and calls after dispose (4.3, 4.6, 4.7)', () => {
+    const ss = createSoundscape({ audioContextCtor: Ctor, visibility: null });
+    expect(ss.getBirdActivity()).toBe('day');
+    ss.setBirdActivity('night');
+    expect(ss.getBirdActivity()).toBe('night');
+    for (const bad of ['noon', '', 'DAWN', null, undefined, 3, {}]) {
+      ss.setBirdActivity(bad as unknown as BirdActivity);
+      expect(ss.getBirdActivity()).toBe('night');
+    }
+    ss.setBirdActivity('dusk');
+    expect(ss.getBirdActivity()).toBe('dusk');
+    expect(FakeAudioContext.instances).toHaveLength(0);
+    ss.dispose();
+    ss.setBirdActivity('dawn');
+    expect(ss.getBirdActivity()).toBe('dusk');
+  });
+
+  it('plans with the default day profile at unlock: the first song starts inside the day interval (4.3)', async () => {
+    const { ss, ctx } = await unlockedWith();
+    runUntil(ctx, 20);
+    const first = scheduledSongs(ctx)[0];
+    expect(first).toBeDefined();
+    expect(first!.start).toBeGreaterThanOrEqual(ACTIVITY_PROFILES.day.ioiMinS - 1e-9);
+    expect(first!.start).toBeLessThanOrEqual(ACTIVITY_PROFILES.day.ioiMaxS + 1e-9);
+    ss.dispose();
+  });
+
+  it('uses an activity recorded while locked when the scheduler starts: night is far sparser than dawn (4.5)', async () => {
+    const WINDOW_S = 600;
+    const night = await unlockedWith('night');
+    expect(night.ss.getBirdActivity()).toBe('night');
+    runUntil(night.ctx, WINDOW_S);
+    const nightSongs = scheduledSongs(night.ctx);
+    night.ss.dispose();
+
+    const dawn = await unlockedWith('dawn');
+    runUntil(dawn.ctx, WINDOW_S);
+    const dawnSongs = scheduledSongs(dawn.ctx);
+    dawn.ss.dispose();
+
+    // Night: no song before its 45 s minimum interval; at most one song per 45 s (no responses).
+    expect(nightSongs.length).toBeGreaterThan(0);
+    expect(nightSongs[0]!.start).toBeGreaterThanOrEqual(ACTIVITY_PROFILES.night.ioiMinS - 1e-9);
+    expect(nightSongs.length).toBeLessThanOrEqual(Math.ceil(WINDOW_S / ACTIVITY_PROFILES.night.ioiMinS));
+    // Dawn: at least one event per 7 s on average (minus margin), each event 1 or 2 songs.
+    expect(dawnSongs.length).toBeGreaterThanOrEqual(60);
+    expect(nightSongs.length * 4).toBeLessThan(dawnSongs.length);
+    expectSequential(nightSongs, BIRD_EVENT_GAP_S);
+    expectSequential(dawnSongs, BIRD_EVENT_GAP_S);
+  });
+
+  it('re-plans a change while running after the scheduled song ends + 0.3 s and keeps scheduled songs (4.4, 4.7)', async () => {
+    const { ss, ctx } = await unlockedWith('day');
+    // Run until a song has been handed to the engine and is still ahead of the clock.
+    const found = runUntil(ctx, 300, () => scheduledSongs(ctx).length >= 2 && busyEnd(ctx) > ctx.currentTime);
+    expect(found).toBe(true);
+    const before = scheduledSongs(ctx);
+    const beforeOscs = birdOscillators(ctx);
+    const curveCounts = beforeOscs.map((o) => o.frequency.curves.length);
+    const busy = busyEnd(ctx);
+    const mark = ctx.nextSeq();
+
+    ss.setBirdActivity('dawn');
+    expect(ss.getBirdActivity()).toBe('dawn');
+    // Already scheduled songs are untouched: no extra stop, no disconnect, curves intact.
+    beforeOscs.forEach((o, i) => {
+      expect(o.stopCalls).toBe(1);
+      expect(o.disconnectCount).toBe(0);
+      expect(o.frequency.curves).toHaveLength(curveCounts[i]!);
+    });
+
+    const changedAt = ctx.currentTime;
+    runUntil(ctx, changedAt + 120);
+    const after = scheduledSongs(ctx).filter((s) => s.osc.createdSeq > mark);
+    // Dawn plans from max(now, busy + 0.3), and its first onset is at least ioiMin later.
+    expect(after.length).toBeGreaterThanOrEqual(10);
+    expect(after[0]!.start).toBeGreaterThanOrEqual(
+      Math.max(changedAt, busy + BIRD_EVENT_GAP_S) + ACTIVITY_PROFILES.dawn.ioiMinS - 1e-9,
+    );
+    // Old and new songs together never overlap.
+    expectSequential([...before, ...after], BIRD_EVENT_GAP_S);
+    ss.dispose();
+  });
+
+  it('ignores unchanged and invalid values while running: the schedule is identical (4.6)', async () => {
+    const starts = async (poke: (ss: ReturnType<typeof createSoundscape>) => void): Promise<number[]> => {
+      const { ss, ctx } = await unlockedWith();
+      runUntil(ctx, 30);
+      poke(ss);
+      expect(ss.getBirdActivity()).toBe('day');
+      runUntil(ctx, 200);
+      const out = scheduledSongs(ctx).map((s) => s.start);
+      ss.dispose();
+      return out;
+    };
+    const plain = await starts(() => undefined);
+    const poked = await starts((ss) => {
+      ss.setBirdActivity('day');
+      ss.setBirdActivity('noon' as unknown as BirdActivity);
+      ss.setBirdActivity(undefined as unknown as BirdActivity);
+    });
+    expect(plain.length).toBeGreaterThan(5);
+    expect(poked).toEqual(plain);
+  });
+});
+
+describe('completion cue and dispose (spec 04b 6.4, 7.5, 7.7)', () => {
+  it('schedules the cue after the scheduled song ends + CUE_GAP_S, and later songs never overlap it (6.4, 7.5)', async () => {
+    const { ss, ctx, experience } = await unlockedWith('dawn');
+    // Find a moment when the scheduled song ends late enough that the gap rule, not the delay, decides.
+    const found = runUntil(ctx, 600, () => busyEnd(ctx) + CUE_GAP_S > ctx.currentTime + CUE_DELAY_S + 0.05);
+    expect(found).toBe(true);
+    const busy = busyEnd(ctx);
+    const now = ctx.currentTime;
+    const mark = ctx.nextSeq();
+
+    experience.emit({ type: 'microbreak-complete' });
+    const cue = scheduledSongs(ctx).filter((s) => s.osc.createdSeq > mark);
+    expect(cue).toHaveLength(1);
+    expect(cue[0]!.start).toBeCloseTo(Math.max(now + CUE_DELAY_S, busy + CUE_GAP_S), 9);
+    expect(cue[0]!.start).toBeGreaterThanOrEqual(busy + CUE_GAP_S - 1e-9);
+    expect(cue[0]!.end - cue[0]!.start).toBeCloseTo(completionCueSong(7, 0).durationSec, 9);
+
+    // Planned events that would overlap the cue are dropped; nothing ever overlaps.
+    runUntil(ctx, now + 120);
+    const all = scheduledSongs(ctx);
+    expect(all.filter((s) => s.osc.createdSeq > mark).length).toBeGreaterThan(1);
+    expectSequential(all, 0);
+    ss.dispose();
+  });
+
+  it('dispose() stops every live bird oscillator once and disconnects the convolver and bird gain (7.7)', async () => {
+    const { ss, ctx } = await unlockedWith('dawn');
+    runUntil(ctx, 60);
+    const songs = scheduledSongs(ctx);
+    expect(songs.length).toBeGreaterThan(3);
+    const { reverb, birdGain } = graphHandles(ctx);
+
+    // The first song has already ended: its oscillators leave the voice set and are not stopped again.
+    const endedEnv = songs[0]!.osc.outputs[0] as FakeGain;
+    const ended = new Set(birdOscillators(ctx).filter((o) => o.outputs[0] === endedEnv || (o.outputs[0] as FakeNode).outputs[0] === endedEnv));
+    expect(ended.size).toBeGreaterThanOrEqual(1);
+    songs[0]!.osc.onended!();
+
+    const oscs = birdOscillators(ctx);
+    // Every per-song node (oscillators, envelope gain, harmonic gain, IIR air filter, panner,
+    // dry and send gains) is created after the shared graph started.
+    const songNodes = ctx.nodes.filter((n) => n.createdSeq >= ctx.firstStartSeq && n.kind !== 'destination');
+    const liveNodes = songNodes.filter((n) => n.disconnectCount === 0);
+    const endedNodes = songNodes.filter((n) => n.disconnectCount > 0);
+    expect(endedNodes.length).toBeGreaterThanOrEqual(5);
+    expect(liveNodes.some((n) => n instanceof FakeIIRFilter)).toBe(true);
+    expect(liveNodes.some((n) => n instanceof FakePanner)).toBe(true);
+    expect(liveNodes.filter((n) => n instanceof FakeGain).length).toBeGreaterThanOrEqual(3);
+    ss.dispose();
+    ss.dispose();
+    // Every node of a still-playing song is disconnected; non-oscillator nodes exactly once (the
+    // second dispose is a no-op), and nodes of an ended song are not disconnected again.
+    for (const n of liveNodes) {
+      if (n instanceof FakeOscillator) expect(n.disconnectCount).toBeGreaterThanOrEqual(1);
+      else expect(n.disconnectCount).toBe(1);
+    }
+    for (const n of endedNodes) expect(n.disconnectCount).toBe(1);
+    const disposeStops = (o: FakeOscillator) => o.stopArgs.filter((a) => a.length === 0).length;
+    for (const o of oscs) {
+      if (ended.has(o)) {
+        expect(disposeStops(o)).toBe(0);
+      } else {
+        expect(disposeStops(o)).toBe(1);
+        expect(o.onended).toBeNull();
+      }
+      expect(o.disconnectCount).toBeGreaterThanOrEqual(1);
+    }
+    expect(reverb.disconnectCount).toBeGreaterThanOrEqual(1);
+    expect(birdGain.disconnectCount).toBeGreaterThanOrEqual(1);
+
+    // The scheduler is gone: no new songs, and the activity no longer changes.
+    const count = ctx.nodes.length;
+    runUntil(ctx, 120);
+    expect(ctx.nodes).toHaveLength(count);
+    ss.setBirdActivity('night');
+    expect(ss.getBirdActivity()).toBe('dawn');
   });
 });
 

@@ -72,5 +72,7 @@ describe('canopy card placement properties', () => {
       }),
       RUNS,
     );
-  });
+    // 100 runs x full tree/shrub/canopy generation plus 23,600 x clusters running-count checks
+    // exceeds vitest's 5 s default under full-suite load; explicit timeout as in floraShrubs/floraTrees.
+  }, 120_000);
 });

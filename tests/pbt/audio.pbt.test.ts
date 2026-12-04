@@ -2,12 +2,15 @@ import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 import {
   BIRD_BUDGET,
+  BIRD_DRY_MAX,
   BIRD_PEAK,
+  BIRD_SEND_MAX,
   BIRD_VOICE_PEAK,
   CREEK_BUDGET,
   CROSSFADE_S,
-  DELAY_FEEDBACK_MAX,
+  HARMONIC_MAX_GAIN,
   LOOP_LEN_S,
+  REVERB_L1,
   MASTER_CEILING,
   MB_DUCK_TAU,
   MIN_RAMP_S,
@@ -19,10 +22,8 @@ import {
   SEAM_SAMPLE_TOL,
   WIND_BUDGET,
   buildSeamlessLoop,
-  clampDelayFeedback,
   clampLevel,
   computeSafeMix,
-  delaySteadyGain,
   generateBrownNoise,
   generatePinkNoise,
   normalizePeak,
@@ -308,28 +309,17 @@ describe('Feature: 04-procedural-soundscape, Property 4: Loops are seamless', ()
 // Property 6
 // ---------------------------------------------------------------------------
 
-describe('Feature: 04-procedural-soundscape, Property 6: Feedback is stable and folded into the bound', () => {
+describe('Feature: 04-procedural-soundscape, Property 6: Bird bound is folded into the mix', () => {
   // **Validates: Requirements 6.1, 6.2**
-  it('clamps feedback strictly below 1 and folds 1/(1-fb) into the bird bound', () => {
-    expect(DELAY_FEEDBACK_MAX).toBeLessThan(1);
-    expect(BIRD_PEAK).toBe(BIRD_VOICE_PEAK / (1 - DELAY_FEEDBACK_MAX));
-    expect(BIRD_PEAK).toBe(BIRD_VOICE_PEAK * delaySteadyGain(DELAY_FEEDBACK_MAX));
-
+  it('uses the spec 04b bird bound and keeps the bird layer within its budget', () => {
+    // Spec 04b: BIRD_PEAK = voice peak (fundamental + harmonic) x (dry + send x reverb L1).
+    // The spec 04 feedback echo and its 1/(1-fb) fold-in are gone (spec 04b task 6).
+    expect(BIRD_VOICE_PEAK).toBe(1 + HARMONIC_MAX_GAIN);
+    expect(BIRD_PEAK).toBe(BIRD_VOICE_PEAK * (BIRD_DRY_MAX + BIRD_SEND_MAX * REVERB_L1));
+    expect(BIRD_PEAK).toBeCloseTo(1.792, 12);
     fc.assert(
-      fc.property(anyNumber, anyLevels, (fb, levels) => {
-        const c = clampDelayFeedback(fb);
-        expect(Number.isFinite(c)).toBe(true);
-        expect(c).toBeGreaterThanOrEqual(0);
-        expect(c).toBeLessThanOrEqual(DELAY_FEEDBACK_MAX);
-        expect(c).toBeLessThan(1);
-        if (Number.isFinite(fb) && fb >= 0 && fb <= DELAY_FEEDBACK_MAX) expect(c).toBe(fb);
-
-        const g = delaySteadyGain(fb);
-        expect(g).toBe(1 / (1 - c));
-        expect(g).toBeGreaterThanOrEqual(1);
-        expect(BIRD_VOICE_PEAK * g).toBeLessThanOrEqual(BIRD_PEAK);
-
-        // The bird layer's worst case, with the delay folded in, stays within its budget.
+      fc.property(anyLevels, (levels) => {
+        // The bird layer's worst case under BIRD_PEAK stays within its budget.
         const mix = computeSafeMix(levels, false);
         expect(mix.master * mix.birds * BIRD_PEAK).toBeLessThanOrEqual(BIRD_BUDGET + 1e-15);
       }),

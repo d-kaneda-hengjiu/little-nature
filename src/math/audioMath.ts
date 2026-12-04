@@ -9,10 +9,10 @@
  *   3. Noise generation and normalization   (task 1.2)
  *   4. Seamless loops                       (task 1.3)
  *   5. Frequency clamps and wind LFO        (task 1.4)
- *   6. Bird planner                         (task 1.5)
+ *   6. Bird bounds shared with birdSong.ts  (task 1.5; planner moved to spec 04b)
  *   7. Creek map, safe mix, ramp helpers    (task 1.6)
  */
-// Consumed by the noise generators and bird planner (tasks 1.2, 1.5) and the creek map (task 1.6).
+// Consumed by the noise generators (task 1.2) and the creek map (task 1.6).
 import { mulberry32 } from './prng';
 import { cxOf } from './terrainHeight';
 
@@ -36,21 +36,6 @@ export interface SafeMix {
   readonly wind: number;
   readonly creek: number;
   readonly birds: number;
-}
-
-/** One bird note within a phrase. */
-export interface BirdNote {
-  readonly startSec: number; // offset from the phrase onset
-  readonly durationSec: number;
-  readonly freqHz: number; // in [BIRD_FREQ_MIN, BIRD_FREQ_MAX], clamped to the Nyquist margin
-  readonly peakGain: number; // in (0, 1]; the envelope starts and ends at 0
-}
-
-/** One scheduled bird phrase. */
-export interface BirdPhrase {
-  readonly onsetSec: number; // absolute offset from planning start; inter-onset in [5, 14] s
-  readonly pan: number; // in [-1, 1]
-  readonly notes: readonly BirdNote[]; // 2 or 3 notes
 }
 
 /** Creek geometry mapped to audio controls. */
@@ -112,24 +97,15 @@ export const WIND_BUDGET = 0.34;
 export const CREEK_BUDGET = 0.26;
 export const BIRD_BUDGET = 0.25; // WIND + CREEK + BIRD = 0.85
 
-// Feedback stability (D4)
-export const DELAY_FEEDBACK_MAX = 0.45; // 1/(1-0.45) = 1.8182
-
 // Ramps and update rates (D6, D8)
 export const RAMP_TAU = 0.25; // setTargetAtTime time constant, seconds
 export const MIN_RAMP_S = 0.5; // floor for every control ramp
 export const PARAM_UPDATE_HZ = 10;
 export const MB_DUCK_TAU = 2.0; // long micro-break duck/restore time constant
 
-// Bird planner
+// Bird event inter-onset bounds (used by the spec 04b planner in birdSong.ts)
 export const BIRD_IOI_MIN_S = 5;
 export const BIRD_IOI_MAX_S = 14;
-export const BIRD_FREQ_MIN = 2_200;
-export const BIRD_FREQ_MAX = 4_200;
-export const BIRD_NOTES_MIN = 2;
-export const BIRD_NOTES_MAX = 3;
-export const BIRD_ATTACK_S = 0.02;
-export const BIRD_RELEASE_S = 0.35;
 
 // Wind LFO cutoff breathing
 export const WIND_CUTOFF_MIN = 220;
@@ -146,7 +122,7 @@ export const DEFAULT_LEVELS: LayerLevels = Object.freeze({ wind: 0.35, creek: 0.
 // Per-layer peak bounds used by computeSafeMix (D3). The design pins these values;
 // the reasoning: noise beds are normalized to NORM_TARGET (0.95) and pass through
 // unity-gain biquads, so 1.0 is a conservative per-layer bound; a bird voice peaks
-// at peakGain <= 1; the feedback delay amplifies by at most 1/(1-fb) (D4).
+// at peakGain <= 1 plus its harmonic; see BIRD_PEAK below for the bird path (spec 04b).
 export const WIND_PEAK = 1.0;
 
 /** Max |pan| of the creek (not pinned); a subset of [-1, 1] that avoids a hard-panned bed. */
@@ -165,8 +141,29 @@ export const CREEK_PAN_MAX = 0.8;
  * gain shrinks by this factor so the creek's worst case still fits CREEK_BUDGET.
  */
 export const CREEK_PEAK = 1 + Math.sin((CREEK_PAN_MAX * Math.PI) / 2);
-export const BIRD_VOICE_PEAK = 1.0;
-export const BIRD_PEAK = BIRD_VOICE_PEAK / (1 - DELAY_FEEDBACK_MAX); // 1.8182
+
+// Bird bound (spec 04b, Requirements 6.1, 6.2). A song is a fundamental sine (envelope peak
+// <= 1) plus an optional 2x harmonic at gain <= HARMONIC_MAX_GAIN through the same envelope,
+// so the voice peaks at 1 + HARMONIC_MAX_GAIN. The voice then splits into a dry path (gain
+// <= BIRD_DRY_MAX; the StereoPanner's mono-input gain per channel is <= 1 and the one-pole
+// air filter has unity peak gain) and a reverb send (gain <= BIRD_SEND_MAX) into a
+// ConvolverNode with normalize = false whose impulse L1 norm per channel is <= REVERB_L1.
+// Both paths sum into the bird layer gain, so the layer worst case is
+// BIRD_VOICE_PEAK * (BIRD_DRY_MAX + BIRD_SEND_MAX * REVERB_L1).
+/** Max gain of the 2x harmonic relative to the fundamental (-18.4 dB). */
+export const HARMONIC_MAX_GAIN = 0.12;
+/** Max dry gain of a bird song (reached at the nearest distance). */
+export const BIRD_DRY_MAX = 1;
+/** Max reverb send gain of a bird song (reached at the farthest distance). */
+export const BIRD_SEND_MAX = 0.6;
+/** Upper bound on the L1 norm of each reverb impulse channel. */
+export const REVERB_L1 = 1;
+export const BIRD_VOICE_PEAK = 1 + HARMONIC_MAX_GAIN; // 1.12
+/**
+ * Bird layer peak bound used by `computeSafeMix`: voice peak times (dry + send * reverb L1),
+ * 1.12 * 1.6 = 1.792.
+ */
+export const BIRD_PEAK = BIRD_VOICE_PEAK * (BIRD_DRY_MAX + BIRD_SEND_MAX * REVERB_L1);
 
 // ---------------------------------------------------------------------------
 // 3. Noise generation and normalization (task 1.2)
@@ -409,133 +406,23 @@ export function windCutoff(
 }
 
 // ---------------------------------------------------------------------------
-// 6. Bird planner (task 1.5)
+// 6. Bird bounds shared with birdSong.ts (task 1.5)
 // ---------------------------------------------------------------------------
 //
-// Values below marked "not pinned" are not fixed by the design; they are chosen for a
-// sparse, soft, natural feel and documented here so tests and the scheduler share them.
+// The spec 04 phrase planner was replaced by the spec 04b event planner in `birdSong.ts`
+// (`planBirdEvents`). These bounds stay here because that planner imports them.
 
 /** Lowest sample rate the soundscape supports (design: sample rates in [22050, 96000]). */
 export const MIN_SUPPORTED_SAMPLE_RATE = 22_050;
 
-/**
- * Note duration bounds in seconds (not pinned). The lower bound exceeds
- * BIRD_ATTACK_S + BIRD_RELEASE_S = 0.37 s, so the attack and release never overlap
- * and every envelope reaches its peak before falling back to 0.
- */
-export const BIRD_NOTE_MIN_S = 0.4;
-export const BIRD_NOTE_MAX_S = 0.7;
-/** Silent gap between consecutive notes of a phrase, in seconds (not pinned). Notes never overlap. */
-export const BIRD_GAP_MIN_S = 0.05;
-export const BIRD_GAP_MAX_S = 0.18;
-/** Per-note peak gain bounds (not pinned); a subset of the required (0, 1]. */
-export const BIRD_PEAK_GAIN_MIN = 0.55;
-export const BIRD_PEAK_GAIN_MAX = 1;
-/** Max |pan| of a phrase (not pinned); a subset of [-1, 1] that avoids hard-panned voices. */
+/** Max |pan| of a bird event (not pinned); a subset of [-1, 1] that avoids hard-panned voices. */
 export const BIRD_PAN_MAX = 0.75;
-/** Max ratio between consecutive note pitches in a phrase (not pinned); gives a gentle contour. */
-export const BIRD_STEP_RATIO = 1.18;
 
 /**
- * Longest horizon the planner will cover (24 h). With a minimum inter-onset of 5 s this caps a
- * single call at 17,280 phrases, so even an oversized request stays cheap and bounded.
+ * Longest horizon the bird planner will cover (24 h). With a minimum inter-onset of 5 s this caps a
+ * single call at 17,280 events, so even an oversized request stays cheap and bounded.
  */
 export const BIRD_PLAN_MAX_HORIZON_S = 86_400;
-
-/** One breakpoint of a note's gain envelope; `timeSec` is an offset from the phrase onset. */
-export interface EnvelopePoint {
-  readonly timeSec: number;
-  readonly gain: number;
-}
-
-/** Uniform draw in [lo, hi) from the planner's PRNG stream. */
-function uniform(rng: () => number, lo: number, hi: number): number {
-  return lo + (hi - lo) * rng();
-}
-
-/** Clamps a pitch into [BIRD_FREQ_MIN, BIRD_FREQ_MAX] and then into the frequency band. */
-function birdFrequency(hz: number): number {
-  const inRange = hz < BIRD_FREQ_MIN ? BIRD_FREQ_MIN : hz > BIRD_FREQ_MAX ? BIRD_FREQ_MAX : hz;
-  // The design's signature has no sampleRate, so the clamp uses the lowest supported rate.
-  // Its margin (0.45 * 22050 = 9922.5 Hz) is the tightest of every supported rate, so the
-  // result is below the Nyquist margin at any rate in [22050, 96000] (Requirement 4.4).
-  // Since BIRD_FREQ_MAX = 4200 < 9922.5, this never changes an in-range value.
-  return clampFrequency(inRange, MIN_SUPPORTED_SAMPLE_RATE);
-}
-
-/**
- * Deterministic bird-phrase planner (Requirements 4.4, 5.1-5.5).
- *
- * One `mulberry32(seed)` stream is consumed strictly in phrase order. Per phrase it draws the
- * inter-onset interval first (uniform in [BIRD_IOI_MIN_S, BIRD_IOI_MAX_S]); planning stops as
- * soon as the next onset would pass `horizonSec`. The first onset is therefore one interval
- * after time 0, i.e. in [5, 14] s. Then it draws the note count (2 or 3), the pan, a base
- * pitch, and per note a pitch step, duration, gap, and peak gain.
- *
- * Prefix determinism: because the stopping test happens before any later draws, planning to
- * a horizon H2 > H1 returns exactly the phrases of H1 followed by more. The soundscape can
- * plan once up to a long horizon (or re-plan to a longer one) and only advance a cursor
- * (Requirement 5.6).
- *
- * Envelopes: each note's gain is 0 at `startSec`, rises linearly to `peakGain` over
- * BIRD_ATTACK_S, holds, and falls to 0 over BIRD_RELEASE_S ending at `startSec + durationSec`
- * (see `birdNoteEnvelope`). `durationSec >= BIRD_NOTE_MIN_S > BIRD_ATTACK_S + BIRD_RELEASE_S`.
- *
- * Horizon handling: a NaN, infinite, or negative `horizonSec` returns `[]` (no phrases
- * scheduled for an undefined window). A finite horizon above BIRD_PLAN_MAX_HORIZON_S is
- * clamped to it.
- */
-export function planBirdPhrases(seed: number, horizonSec: number): BirdPhrase[] {
-  if (!Number.isFinite(horizonSec) || horizonSec < 0) return [];
-  const horizon = Math.min(horizonSec, BIRD_PLAN_MAX_HORIZON_S);
-  const rng = mulberry32(seed);
-  const phrases: BirdPhrase[] = [];
-  let onset = 0;
-
-  for (;;) {
-    onset += uniform(rng, BIRD_IOI_MIN_S, BIRD_IOI_MAX_S);
-    if (onset > horizon) break;
-
-    const count = BIRD_NOTES_MIN + Math.floor(rng() * (BIRD_NOTES_MAX - BIRD_NOTES_MIN + 1));
-    const pan = uniform(rng, -BIRD_PAN_MAX, BIRD_PAN_MAX);
-    let pitch = uniform(rng, BIRD_FREQ_MIN, BIRD_FREQ_MAX);
-    let start = 0;
-    const notes: BirdNote[] = [];
-    for (let k = 0; k < count; k++) {
-      if (k > 0) {
-        // Gentle up/down step in [1/ratio, ratio], kept inside the bird range.
-        pitch = birdFrequency(pitch * Math.pow(BIRD_STEP_RATIO, uniform(rng, -1, 1)));
-      }
-      const durationSec = uniform(rng, BIRD_NOTE_MIN_S, BIRD_NOTE_MAX_S);
-      const peakGain = uniform(rng, BIRD_PEAK_GAIN_MIN, BIRD_PEAK_GAIN_MAX);
-      notes.push({ startSec: start, durationSec, freqHz: birdFrequency(pitch), peakGain });
-      start += durationSec + uniform(rng, BIRD_GAP_MIN_S, BIRD_GAP_MAX_S);
-    }
-    phrases.push({ onsetSec: onset, pan, notes });
-  }
-  return phrases;
-}
-
-/**
- * Gain envelope breakpoints of one note as offsets from the phrase onset, for linear ramps:
- * `0 -> peakGain` over BIRD_ATTACK_S, hold, `peakGain -> 0` over BIRD_RELEASE_S. The first
- * and last points always have gain 0 (Requirement 5.3). If a note were shorter than
- * attack + release, the attack and release are scaled down proportionally so the points stay
- * ordered; planner notes are always long enough that this never happens.
- */
-export function birdNoteEnvelope(note: BirdNote): readonly EnvelopePoint[] {
-  const start = note.startSec;
-  const dur = Math.max(0, note.durationSec);
-  const scale = Math.min(1, dur / (BIRD_ATTACK_S + BIRD_RELEASE_S));
-  const attack = BIRD_ATTACK_S * scale;
-  const release = BIRD_RELEASE_S * scale;
-  return [
-    { timeSec: start, gain: 0 },
-    { timeSec: start + attack, gain: note.peakGain },
-    { timeSec: start + dur - release, gain: note.peakGain },
-    { timeSec: start + dur, gain: 0 },
-  ];
-}
 
 // ---------------------------------------------------------------------------
 // 7. Creek map, safe mix, ramp helpers (task 1.6)
@@ -609,18 +496,6 @@ export function creekControl(pose: CameraPose): CreekControl {
   return { gainFactor, pan: pan === 0 ? 0 : pan }; // normalize -0 to 0
 }
 
-// ---- Feedback stability (Requirements 6.1, 6.2) ----
-
-/** Clamps a delay feedback gain to [0, DELAY_FEEDBACK_MAX] (strictly below 1); non-finite maps to 0. */
-export function clampDelayFeedback(fb: number): number {
-  return Number.isFinite(fb) ? clampTo(fb, 0, DELAY_FEEDBACK_MAX) : 0;
-}
-
-/** Steady-state amplification `1 / (1 - fb)` of the feedback delay, after `clampDelayFeedback`. */
-export function delaySteadyGain(fb: number): number {
-  return 1 / (1 - clampDelayFeedback(fb));
-}
-
 // ---- Safe mix (Requirements 3.1-3.4, 9.3) ----
 
 /**
@@ -634,7 +509,8 @@ export function clampLevel(level: number): number {
 /**
  * Worst-case total amplitude of a mix (Requirement 3.3):
  * `master * (wind * WIND_PEAK + creek * CREEK_PEAK + birds * BIRD_PEAK)`, where BIRD_PEAK folds
- * in the feedback delay's steady gain (Requirement 3.4). Shared by the solver, tests, and the
+ * in the bird harmonic, the dry path, and the reverb send times the impulse L1 norm (spec 04b
+ * Requirements 6.1, 6.2). Shared by the solver, tests, and the
  * headless verifier so all use one definition.
  */
 export function worstCaseAmplitude(mix: SafeMix): number {
