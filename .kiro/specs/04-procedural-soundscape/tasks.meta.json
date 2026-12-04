@@ -1,0 +1,329 @@
+{
+  "pbtResults": {
+    "1.8 Write property tests in `tests/pbt/audioFreq.pbt.test.ts` and `tests/pbt/audioBirdCreek.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796351514161
+    },
+    "1.7 Write property tests in `tests/pbt/audio.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796353141038
+    }
+  },
+  "executionHistory": {
+    "1.2 Implement noise generation and normalization": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835339
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796350019652
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796350663499
+      }
+    ],
+    "1.3 Implement seamless loop construction": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835377
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796350670185
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796350773672
+      }
+    ],
+    "1.4 Implement frequency clamps and the wind LFO cutoff map": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835402
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796350780166
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796350875734
+      }
+    ],
+    "1.5 Implement the deterministic bird planner": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835425
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796350882062
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796350988494
+      }
+    ],
+    "1.6 Implement the creek map and the safe-mix solver and ramp helper": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835444
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796350994479
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796351178114
+      }
+    ],
+    "1.7 Write property tests in `tests/pbt/audio.pbt.test.ts`": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835469
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796351185279
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796351446445
+      }
+    ],
+    "1.8 Write property tests in `tests/pbt/audioFreq.pbt.test.ts` and `tests/pbt/audioBirdCreek.pbt.test.ts`": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835492
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796351186292
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796351447374
+      }
+    ],
+    "1.9 Write unit tests in `tests/unit/audioMath.test.ts`": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835512
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796351186955
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796351448294
+      }
+    ],
+    "2. Checkpoint - Ensure all pure-math tests pass": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835535
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796351454645
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796351526632
+      }
+    ],
+    "3.1 Create `src/audio/soundscape.ts` graph builder": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835559
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796351533594
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796351823374
+      }
+    ],
+    "3.2 Implement the lifecycle state machine and the Soundscape_API": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835578
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796351829743
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796352163853
+      }
+    ],
+    "3.3 Implement the Experience reaction and per-frame update": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835602
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796352170241
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796352359515
+      }
+    ],
+    "3.4 Write unit tests in `tests/unit/soundscape.test.ts`": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835626
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796352365841
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796352886609
+      }
+    ],
+    "4. Checkpoint - Ensure all soundscape unit tests pass": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835652
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796352892860
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796353163315
+      }
+    ],
+    "5. Wire the soundscape into `src/main.ts`": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835685
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796353170895
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796353311878
+      }
+    ],
+    "6. Add headless audio verification": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835709
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796353317424
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796353507088
+      }
+    ],
+    "7. Final checkpoint - Ensure all tests and checks pass": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349835728
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796353514394
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796353599387
+      }
+    ],
+    "1.1 Create `src/math/audioMath.ts` with the data types and all constants": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796349842138
+      },
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796350014210
+      }
+    ],
+    "1. Implement the audio math module": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796351448326
+      }
+    ],
+    "3. Implement the soundscape graph and lifecycle": [
+      {
+        "executionId": "529cb97f-51a0-485f-8a02-4bdd7fcf54a2",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796352886646
+      }
+    ]
+  }
+}

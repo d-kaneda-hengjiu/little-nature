@@ -1,5 +1,7 @@
-import { PerspectiveCamera, Scene, type WebGLRenderer } from 'three';
+import { Euler, PerspectiveCamera, Scene, type Camera, type WebGLRenderer } from 'three';
+import { createSoundscape, type SoundscapeApi } from './audio/soundscape';
 import { createAmbientRig } from './camera/ambientRig';
+import type { CameraPose } from './math/audioMath';
 import { CORRIDOR_BOOT } from './math/cameraCorridor';
 import { buildAmbientFauna } from './scene/ambientFauna';
 import { buildCreekWater } from './scene/creekWater';
@@ -46,6 +48,28 @@ const DOWNGRADE_SETTLE_S = 0.5;
  * would create an import cycle and re-run boot().
  */
 export let experience: ExperienceApi | null = null;
+
+/**
+ * Soundscape_API of the procedural soundscape (spec 04), set once boot() has created it (null
+ * before that, or when WebGL 2 is unavailable). Deliberately not on `window.__app`; like
+ * `experience`, spec 05 should receive it from boot() by injection rather than importing this
+ * entry module.
+ */
+export let soundscape: SoundscapeApi | null = null;
+
+/** User gestures that may unlock Web Audio under browser autoplay policies. */
+const UNLOCK_EVENTS = ['pointerdown', 'keydown', 'touchend'] as const;
+
+/** Scratch Euler reused by readYaw, so the per-frame pose read allocates nothing. */
+const scratchEuler = new Euler(0, 0, 0, 'YXZ');
+
+/**
+ * Camera yaw in radians about world +Y (YXZ order, yaw 0 looking toward -Z), matching the
+ * convention of rigMath.ts and audioMath.creekControl.
+ */
+function readYaw(camera: Camera): number {
+  return scratchEuler.setFromQuaternion(camera.quaternion, 'YXZ').y;
+}
 
 const FALLBACK_TEXT =
   'Little Nature needs WebGL 2, which this browser or device does not provide.';
@@ -159,7 +183,36 @@ function boot(): void {
   const rig = createAmbientRig(camera, renderer, { setMotionScale });
   experience = rig.api;
 
+  // Plain-number camera pose for the soundscape (which never imports three). One mutable object
+  // is reused every frame; the soundscape copies the fields it reads.
+  const pose: { x: number; z: number; yaw: number } = { x: 0, z: 0, yaw: 0 };
+  function getPose(): CameraPose {
+    pose.x = camera.position.x;
+    pose.z = camera.position.z;
+    pose.yaw = readYaw(camera);
+    return pose;
+  }
+
+  // Created `locked`: no AudioContext exists until unlock() runs inside a user gesture.
+  const sound = createSoundscape({ experience: rig.api, getPose });
+  soundscape = sound;
+
+  // TODO(spec 05): replace these temporary one-shot gesture listeners with the HUD audio hint,
+  // which calls soundscape.unlock() itself.
+  function removeUnlockListeners(): void {
+    for (const type of UNLOCK_EVENTS) window.removeEventListener(type, onFirstGesture, true);
+  }
+  function onFirstGesture(): void {
+    removeUnlockListeners();
+    sound.unlock();
+  }
+  for (const type of UNLOCK_EVENTS) {
+    window.addEventListener(type, onFirstGesture, { capture: true, passive: true });
+  }
+
   const disposeAll = once(() => {
+    removeUnlockListeners();
+    sound.dispose(); // before the rig, so the Experience subscription is released first
     rig.dispose();
     if (flora) {
       flora.fauna.dispose();
@@ -224,6 +277,7 @@ function boot(): void {
     trackAutoDowngrade(dt);
     const tSec = timeMs / 1000;
     rig.update(dt, tSec); // writes camera and exposure only while driven (user loop on)
+    sound.update(dt, getPose()); // creek proximity and pan; a no-op while locked or dt is 0
     water.update(tSec);
     if (flora) {
       flora.wind.update(tSec);
