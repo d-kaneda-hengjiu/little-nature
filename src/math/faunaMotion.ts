@@ -6,6 +6,7 @@
 import { mulberry32 } from './prng';
 import { cxOf, terrainH, isVegetationAllowed, smoothstep, WATER_Y, WORLD_SIZE } from './terrainHeight';
 import { corridorDistance } from './cameraCorridor';
+import { DEFAULT_WIND_STRENGTH } from './motion';
 import {
   BAND_X_HALF,
   BAND_Z_MAX,
@@ -68,17 +69,30 @@ export interface MoteParams {
 // Constants
 // ---------------------------------------------------------------------------
 
-export const FAUNA_COUNTS = Object.freeze({ butterflies: 9, leaves: 60, motes: 500 } as const);
+/**
+ * Falling-leaf pool size. `placeWithRejection` draws a fixed number of rng() calls per attempt,
+ * so the first 60 leaves of the pool are exactly the 60 leaves of the spec 02 draw.
+ */
+export const LEAF_POOL = 90;
+
+export const FAUNA_COUNTS = Object.freeze({ butterflies: 9, leaves: LEAF_POOL, motes: 500 } as const);
 
 /** Upper bounds on speed, in world units per motion-second. */
 export const BUTTERFLY_MAX_SPEED = 1.1;
+/** Leaf bound at sway gain <= 1 (Wind_Strength <= 0.5). */
 export const LEAF_MAX_SPEED = 1.0;
+/**
+ * Leaf bound at any Wind_Strength: sway gain <= 1.3 gives vertical <= 0.55 / 0.9 = 0.611 and
+ * horizontal <= 0.12 + 0.6 * 1.1 * 1.3 = 0.978, total <= 1.153.
+ */
+export const LEAF_MAX_SPEED_WIND = 1.2;
 export const MOTE_MAX_SPEED = 0.2;
 
 export const FAUNA_SEEDS = Object.freeze({
   butterflies: 0xb7e2f1,
   leaves: 0x1eaf05,
   motes: 0x9011e7,
+  fireflies: 0xf1ef1e,
 } as const);
 
 /** Butterfly figure-8: speed <= OMEGA_MAX * sqrt(AX^2 + AZ^2 + (3 AY)^2) = 1.043. */
@@ -148,6 +162,8 @@ const BUTTERFLY_TINTS = [0xf4efe6, 0xf2e2a0, 0xd9c8ec, 0xf1cdd2] as const;
 const TAU = Math.PI * 2;
 const HALF_WORLD = WORLD_SIZE / 2;
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+/** Wind_Strength clamped to [0, 1]; non-finite gives the default strength. */
+const strengthOf = (s: number): number => (Number.isFinite(s) ? clamp01(s) : DEFAULT_WIND_STRENGTH);
 const groundOrWater = (x: number, z: number): number => Math.max(terrainH(x, z), WATER_Y);
 
 // ---------------------------------------------------------------------------
@@ -244,6 +260,34 @@ export function butterflyPose(p: ButterflyParams, t: number): { pos: Vec3; yaw: 
   return { pos, yaw, flap };
 }
 
+/** Butterflies visible in strong wind: 9 for s <= 0.6, easing down to 3 at s = 1. */
+const BUTTERFLY_WIND_MIN = 3;
+
+/**
+ * Target count of visible butterflies, in [0, 9]: the wind count
+ * 9 - 6 * smoothstep(0.6, 1, s), scaled by daylight and (1 - rain), rounded.
+ * Non-increasing in s. Non-finite daylight gives 1, non-finite rain gives 0.
+ */
+export function butterflyTargetCount(s: number, daylight: number, rain: number): number {
+  const n = FAUNA_COUNTS.butterflies;
+  const windCount = n - (n - BUTTERFLY_WIND_MIN) * smoothstep(0.6, 1, strengthOf(s));
+  const d = Number.isFinite(daylight) ? clamp01(daylight) : 1;
+  const r = Number.isFinite(rain) ? clamp01(rain) : 0;
+  return Math.min(n, Math.max(0, Math.round(windCount * d * (1 - r))));
+}
+
+/**
+ * Maximum butterfly drop in strong wind. `makeButterflies` guarantees the figure-8 stays at least
+ * groundClear + groundMargin - (between-sample error) >= 0.2 above the terrain, so a drop of 0.1
+ * keeps a ground clearance of at least 0.1.
+ */
+export const BUTTERFLY_WIND_DROP = 0.1;
+
+/** Butterfly drop 0.1 * smoothstep(0.6, 1, s), in [0, 0.1]; 0 at the default strength. */
+export function butterflyDrop(s: number): number {
+  return BUTTERFLY_WIND_DROP * smoothstep(0.6, 1, strengthOf(s));
+}
+
 // ---------------------------------------------------------------------------
 // Falling leaves
 // ---------------------------------------------------------------------------
@@ -255,12 +299,13 @@ function leafHorizontal(
   swayAxis: number,
   phase: number,
   tau: number,
+  swayGain = 1,
 ): [number, number] {
-  const sway = LEAF.swayAmp * (Math.sin(LEAF.swayFreq * tau + phase) - Math.sin(phase));
+  const sway = swayGain * LEAF.swayAmp * (Math.sin(LEAF.swayFreq * tau + phase) - Math.sin(phase));
   return [driftX * tau + sway * Math.cos(swayAxis), driftZ * tau + sway * Math.sin(swayAxis)];
 }
 
-/** 60 leaves that detach from the lower hemisphere of tree clusters and drift down. */
+/** LEAF_POOL (90) leaves that detach from the lower hemisphere of tree clusters and drift down. */
 export function makeLeaves(trees: readonly TreeSpec[], seed: number = FAUNA_SEEDS.leaves): readonly LeafParams[] {
   const clusters: Cluster[] = [];
   for (const t of trees) for (const c of t.clusters) clusters.push(c);
@@ -318,18 +363,35 @@ export function makeLeaves(trees: readonly TreeSpec[], seed: number = FAUNA_SEED
 
 /**
  * Falling leaf pose at motion time t. `cycle` is the integer cycle index; `envelope` is the
- * scale fade, 0 at the wrap point so the respawn never pops.
+ * scale fade, 0 at the wrap point so the respawn never pops. `swayGain` scales the sway term
+ * (1 = today's sway; `leafSwayGain(s)` in [0.7, 1.3]); the sway is 0 at the start of every cycle,
+ * so a gain change at a respawn never moves the leaf.
  */
-export function leafPose(p: LeafParams, t: number): { pos: Vec3; spin: number; envelope: number; cycle: number } {
+export function leafPose(
+  p: LeafParams,
+  t: number,
+  swayGain = 1,
+): { pos: Vec3; spin: number; envelope: number; cycle: number } {
   const f = (t + p.offset) / p.period;
   const cycle = Math.floor(f);
   let u = f - cycle;
   if (!(u >= 0 && u < 1)) u = 0;
   const tau = u * p.period;
-  const [hx, hz] = leafHorizontal(p.driftX, p.driftZ, p.swayAxis, p.phase, tau);
+  const g = Number.isFinite(swayGain) ? swayGain : 1;
+  const [hx, hz] = leafHorizontal(p.driftX, p.driftZ, p.swayAxis, p.phase, tau, g);
   const pos: Vec3 = { x: p.x0 + hx, y: p.y0 - u * (p.y0 - p.yEnd), z: p.z0 + hz };
   const envelope = smoothstep(0, LEAF.fadeIn, u) * (1 - smoothstep(LEAF.fadeOutStart, 1, u));
   return { pos, spin: p.spin * tau + p.phase, envelope, cycle };
+}
+
+/** Active falling leaves: round(30 + 60 s), in [30, 90]; 60 at the default strength. */
+export function activeLeafCount(s: number): number {
+  return Math.round(30 + 60 * strengthOf(s));
+}
+
+/** Per-leaf sway gain frozen at each respawn: 0.7 + 0.6 s, in [0.7, 1.3]; 1 at the default. */
+export function leafSwayGain(s: number): number {
+  return 0.7 + 0.6 * strengthOf(s);
 }
 
 // ---------------------------------------------------------------------------
@@ -375,4 +437,91 @@ export function motePosition(p: MoteParams, t: number): Vec3 {
     y: p.by + MOTE.ampY * Math.sin(MOTE.freqY * t + p.b),
     z: p.bz + MOTE.ampZ * Math.cos(MOTE.freqZ * t + p.c),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Fireflies
+// ---------------------------------------------------------------------------
+
+export const FIREFLY_COUNT = 64;
+/** Upper bound on firefly speed, world units per motion-second. */
+export const FIREFLY_MAX_SPEED = 0.3;
+
+export interface FireflyParams {
+  bx: number;
+  by: number;
+  bz: number; // base position
+  a: number;
+  b: number;
+  c: number; // phases of the x, y, z oscillations
+  blinkHz: number; // blink frequency, per motion-second
+  blinkPhase: number;
+}
+
+/**
+ * Fireflies: low hovering points along the corridor band (over land or the creek).
+ * Speed <= sqrt((0.9 * 0.19)^2 + (0.3 * 0.31)^2 + (0.9 * 0.17)^2) = 0.248 <= FIREFLY_MAX_SPEED.
+ * `by` lifts from the max of ground or water over a 3x3 grid spanning the +/-0.9 xz motion box,
+ * so every reachable xz point is within 0.636 of a grid sample: with slope <= 0.5 the clearance
+ * is at least 0.8 - 0.3 - 0.318 = 0.18 on any terrain.
+ */
+export const FIREFLY = Object.freeze({
+  liftMin: 0.8,
+  liftMax: 2.0,
+  attemptCap: 40,
+  ampX: 0.9,
+  ampY: 0.3,
+  ampZ: 0.9,
+  freqX: 0.19,
+  freqY: 0.31,
+  freqZ: 0.17,
+  blinkHzMin: 0.15,
+  blinkHzMax: 0.4,
+  /** Raw blink 0.5 + 0.5 sin is shaped by smoothstep(glowLow, 1, raw): dark most of the cycle. */
+  glowLow: 0.4,
+} as const);
+
+function fireflyGroundMax(bx: number, bz: number): number {
+  let h = -Infinity;
+  for (let i = -1; i <= 1; i++) {
+    for (let j = -1; j <= 1; j++) h = Math.max(h, groundOrWater(bx + i * FIREFLY.ampX, bz + j * FIREFLY.ampZ));
+  }
+  return h;
+}
+
+/** 64 fireflies along the corridor band, deterministic per seed. */
+export function makeFireflies(seed: number = FAUNA_SEEDS.fireflies): readonly FireflyParams[] {
+  const rng = mulberry32(seed);
+  return placeWithRejection(
+    FIREFLY_COUNT,
+    FIREFLY.attemptCap,
+    rng,
+    (r): FireflyParams | null => {
+      // Fixed draw order: 9 rng() calls per attempt.
+      const [bx, bz] = bandCandidate(r);
+      const ua = r();
+      const lift = FIREFLY.liftMin + (FIREFLY.liftMax - FIREFLY.liftMin) * r();
+      const a = TAU * r();
+      const b = TAU * r();
+      const c = TAU * r();
+      const blinkHz = FIREFLY.blinkHzMin + (FIREFLY.blinkHzMax - FIREFLY.blinkHzMin) * r();
+      const blinkPhase = TAU * r();
+      if (Math.abs(bx) > HALF_WORLD - FIREFLY.ampX || Math.abs(bz) > HALF_WORLD - FIREFLY.ampZ) return null;
+      if (!(ua < bandDensity(bx, bz))) return null;
+      return { bx, by: fireflyGroundMax(bx, bz) + lift, bz, a, b, c, blinkHz, blinkPhase };
+    },
+    'firefly',
+  );
+}
+
+/** Firefly position and glow (in [0, 1]) at motion time t. */
+export function fireflyState(p: FireflyParams, t: number): { pos: Vec3; glow: number } {
+  const pos: Vec3 = {
+    x: p.bx + FIREFLY.ampX * Math.sin(FIREFLY.freqX * t + p.a),
+    y: p.by + FIREFLY.ampY * Math.sin(FIREFLY.freqY * t + p.b),
+    z: p.bz + FIREFLY.ampZ * Math.cos(FIREFLY.freqZ * t + p.c),
+  };
+  const raw = 0.5 + 0.5 * Math.sin(TAU * p.blinkHz * t + p.blinkPhase);
+  const glow = Number.isFinite(raw) ? clamp01(smoothstep(FIREFLY.glowLow, 1, raw)) : 0;
+  return { pos, glow };
 }

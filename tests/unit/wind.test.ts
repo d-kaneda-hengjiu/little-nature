@@ -57,6 +57,99 @@ describe('createWind', () => {
   });
 });
 
+describe('createWind strength (spec 06)', () => {
+  /** Validates: Requirements 10.1, 10.2, 10.5 */
+  const run = (wind: ReturnType<typeof createWind>, from: number, frames: number): number => {
+    let t = from;
+    for (let i = 0; i < frames; i++) wind.update((t += 0.016));
+    return t;
+  };
+
+  it('defaults to amplitude 1 and phase equal to the motion time exactly', () => {
+    const wind = createWind();
+    expect(wind.uniforms.uWindAmp.value).toBe(1);
+    run(wind, 0, 200);
+    expect(wind.uniforms.uWindTime.value).toBe(wind.motionTime);
+    wind.setStrength(0.5);
+    run(wind, 4, 50);
+    expect(wind.uniforms.uWindAmp.value).toBe(1);
+    expect(wind.uniforms.uWindTime.value).toBe(wind.motionTime);
+  });
+
+  it('setStrength writes windAmpGain, clamps, ignores non-finite, keeps the object identity', () => {
+    const wind = createWind();
+    const ref = wind.uniforms.uWindAmp;
+    wind.setStrength(1);
+    expect(ref.value).toBeCloseTo(motion.windAmpGain(1), 12);
+    wind.setStrength(5);
+    expect(ref.value).toBeCloseTo(motion.WIND_AMP_GAIN_MAX, 12);
+    wind.setStrength(-1);
+    expect(ref.value).toBeCloseTo(motion.WIND_AMP_GAIN_MIN, 12);
+    wind.setStrength(Number.NaN);
+    expect(ref.value).toBeCloseTo(motion.WIND_AMP_GAIN_MIN, 12);
+    expect(wind.uniforms.uWindAmp).toBe(ref);
+  });
+
+  it('integrates the phase at windRate(s) without jumps on strength changes', () => {
+    const wind = createWind();
+    let t = run(wind, 0, 10);
+    wind.setStrength(1);
+    const p0 = wind.uniforms.uWindTime.value;
+    const m0 = wind.motionTime;
+    expect(p0).toBe(m0); // the change itself does not move the phase
+    t = run(wind, t, 100);
+    const dPhase = wind.uniforms.uWindTime.value - p0;
+    expect(dPhase).toBeCloseTo((wind.motionTime - m0) * motion.windRate(1), 9);
+    wind.setStrength(0);
+    let prev = wind.uniforms.uWindTime.value;
+    for (let i = 0; i < 50; i++) {
+      wind.update((t += 0.016));
+      const p = wind.uniforms.uWindTime.value;
+      expect(p - prev).toBeGreaterThanOrEqual(0);
+      expect(p - prev).toBeLessThanOrEqual(motion.MAX_DT * motion.windRate(1) + 1e-12);
+      prev = p;
+    }
+  });
+
+  it('composes reducedWindFactor of the eased motion scale and keeps the tip-speed bound', () => {
+    const wind = createWind();
+    wind.setStrength(1);
+    wind.setMotionScale(0.35, true);
+    expect(wind.uniforms.uWindAmp.value).toBeCloseTo(motion.windAmpGain(1) * motion.reducedWindFactor(0.35), 12);
+
+    // Finite-difference tip speed per motion second at the strongest setting.
+    const bound = motion.windTipSpeedBound(1, 0.35);
+    expect(bound).toBeLessThanOrEqual(motion.WIND_TIP_SPEED_MAX);
+    let t = 0;
+    wind.update(t);
+    let prevP = wind.uniforms.uWindTime.value;
+    let prevM = wind.motionTime;
+    const x = 3.1;
+    const z = -7.4;
+    for (let i = 0; i < 400; i++) {
+      wind.update((t += 0.016));
+      const amp = wind.uniforms.uWindAmp.value;
+      const [ax, az] = motion.windAt(x, z, prevP);
+      const [bx, bz] = motion.windAt(x, z, wind.uniforms.uWindTime.value);
+      const dm = wind.motionTime - prevM;
+      if (dm > 0) expect((amp * Math.hypot(bx - ax, bz - az)) / dm).toBeLessThanOrEqual(bound + 1e-9);
+      prevP = wind.uniforms.uWindTime.value;
+      prevM = wind.motionTime;
+    }
+
+    // Easing back to full motion never jumps the amplitude.
+    wind.setMotionScale(1, false);
+    let prevAmp = wind.uniforms.uWindAmp.value;
+    for (let i = 0; i < 100; i++) {
+      wind.update((t += 0.016));
+      const a = wind.uniforms.uWindAmp.value;
+      expect(Math.abs(a - prevAmp)).toBeLessThan(0.02);
+      prevAmp = a;
+    }
+    expect(prevAmp).toBeCloseTo(motion.windAmpGain(1), 9);
+  });
+});
+
 describe('WIND_GLSL', () => {
   it('contains the same numeric constants as src/math/motion.ts', () => {
     const constants = [
@@ -77,6 +170,13 @@ describe('WIND_GLSL', () => {
     for (const c of constants) expect(WIND_GLSL).toContain(glslFloat(c));
     expect(WIND_GLSL).toContain(`vec2(${glslFloat(motion.WIND_DIR_X)}, ${glslFloat(motion.WIND_DIR_Z)})`);
     expect(WIND_GLSL).toContain('uniform float uWindTime;');
+    expect(WIND_GLSL).toContain('uniform float uWindAmp;');
+  });
+
+  it('scales the displacement and the flutter by uWindAmp', () => {
+    const chunk = windVertexChunk({ strength: 0.45, heightFrom: 'uvY', flutter: 0.03 });
+    expect(chunk).toContain('windAt(instPos.xz, uWindTime) * (0.45 * uWindAmp);');
+    expect(chunk).toContain('normal * (0.03 * uWindAmp) * sin(');
   });
 });
 
@@ -101,7 +201,7 @@ describe('windVertexChunk / windCacheKey', () => {
     expect(uv).toContain('float hf = uv.y;');
     expect(uv).not.toContain('normal *');
     expect(pos).toContain('float hf = position.y;');
-    expect(pos).toContain('normal * 0.03');
+    expect(pos).toContain('normal * (0.03 * uWindAmp)');
     expect(uv).toContain('#ifdef USE_INSTANCING');
   });
 
@@ -120,6 +220,7 @@ describe('injectWind', () => {
     const shader = stubShader('void main() {\n#include <begin_vertex>\n}');
     expect(injectWind(shader, wind.uniforms, OPTS)).toBe(true);
     expect(shader.uniforms.uWindTime).toBe(wind.uniforms.uWindTime);
+    expect(shader.uniforms.uWindAmp).toBe(wind.uniforms.uWindAmp);
     expect(shader.vertexShader.startsWith(WIND_GLSL)).toBe(true);
     expect(shader.vertexShader).toContain(`#include <begin_vertex>\n${windVertexChunk(OPTS)}`);
 

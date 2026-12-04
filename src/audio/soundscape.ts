@@ -19,8 +19,13 @@
  */
 import type { ExperienceApi, ExperienceEvent } from '../scene/types';
 import {
+  DEFAULT_ENV_AUDIO,
   DEFAULT_LEVELS,
   HARMONIC_MAX_GAIN,
+  WIND_FACTOR_MAX,
+  WIND_FACTOR_MIN,
+  windCutoffBase,
+  type EnvAudio,
   MB_DUCK_TAU,
   PARAM_UPDATE_HZ,
   RAMP_TAU,
@@ -59,6 +64,7 @@ import {
   type BirdEvent,
   type BirdSong,
 } from '../math/birdSong';
+import { generateCricketLoop, generateRainLoop } from '../math/weatherAudio';
 
 // ---------------------------------------------------------------------------
 // Graph constants (values not pinned by the design are marked "not pinned")
@@ -95,6 +101,14 @@ export const BIRD_STOP_PAD_S = 0.02;
 export const DEFAULT_AUDIO_SEED = 0x5eed_04;
 /** Weight of brown noise in each creek channel; the rest is pink, for a little sparkle (not pinned). */
 export const CREEK_BROWN_WEIGHT = 0.75;
+/** Seed offsets of the rain and cricket loop streams (spec 06, not pinned), independent of the beds. */
+export const RAIN_SEED_SALT = 0x0a1f_5eed;
+export const CRICKET_SEED_SALT = 0x0c71_c4e7;
+/**
+ * Time constant of every environment-driven change (spec 06 Requirements 11.5, 11.6): layer
+ * gains and both wind filter bases. 95% settle is about 3 s, above MIN_RAMP_S.
+ */
+export const ENV_AUDIO_TAU = 1.0;
 
 /** Compressor settings of the second safety stage (design D3, Requirement 3.5). */
 export const COMPRESSOR_SETTINGS = Object.freeze({
@@ -118,6 +132,29 @@ export interface LoopBuffers {
   readonly wind: AudioBuffer;
   readonly creek: AudioBuffer;
   readonly reverb: AudioBuffer;
+  /**
+   * Spec 06 rain (6 s) and cricket (8 s) stereo loops. Optional: the live soundscape generates
+   * them one task after unlock and attaches them with `graph.attachEnvironmentBuffers`.
+   */
+  readonly rain?: AudioBuffer;
+  readonly crickets?: AudioBuffer;
+}
+
+/** The two spec 06 environment loops (stereo each). */
+export interface EnvironmentBuffers {
+  readonly rain: AudioBuffer;
+  readonly crickets: AudioBuffer;
+}
+
+export interface LoopBufferOptions {
+  /** Also generate the rain and cricket loops (default true). */
+  readonly environment?: boolean;
+}
+
+/** One environment layer: its gain (always present) and its looped source (once attached). */
+export interface EnvironmentLayer {
+  readonly gain: GainNode;
+  readonly source: AudioBufferSourceNode | null;
 }
 
 export interface GraphConfig {
@@ -164,6 +201,15 @@ export interface AudioGraph {
     /** Shared reverb (`normalize = false`, buffer `LoopBuffers.reverb`); each song's send connects here. */
     readonly reverb: ConvolverNode;
   };
+  /** Spec 06 rain layer: stereo loop -> rain gain -> master. */
+  readonly rain: EnvironmentLayer;
+  /** Spec 06 cricket layer: stereo loop -> cricket gain -> master. */
+  readonly crickets: EnvironmentLayer;
+  /**
+   * Creates the rain and cricket sources from `buffers`, connects them to their gains and, if the
+   * graph already started, starts them now. Runs once; returns false if already attached or disposed.
+   */
+  attachEnvironmentBuffers(buffers: EnvironmentBuffers): boolean;
   /** True once `start()` has run. */
   readonly started: boolean;
   /** True once `dispose()` has run. */
@@ -216,10 +262,16 @@ function fillChannel(buffer: AudioBuffer, ch: number, data: Float32Array): void 
  * Generates the seamless loop buffers at `ctx.sampleRate` (Requirement 2.5):
  *   - wind: mono pink-noise loop;
  *   - creek: stereo loop, each channel an independent brown/pink blend
- *     (CREEK_BROWN_WEIGHT brown), so the bed has width.
+ *     (CREEK_BROWN_WEIGHT brown), so the bed has width;
+ *   - rain and crickets (spec 06): stereo loops from `createEnvironmentBuffers`, skipped with
+ *     `{ environment: false }`.
  * O(samples); run once, post-gesture.
  */
-export function createLoopBuffers(ctx: BaseAudioContext, seed: number = DEFAULT_AUDIO_SEED): LoopBuffers {
+export function createLoopBuffers(
+  ctx: BaseAudioContext,
+  seed: number = DEFAULT_AUDIO_SEED,
+  options: LoopBufferOptions = {},
+): LoopBuffers {
   const sr = ctx.sampleRate;
   const rawLen = seamlessRawLength(sr);
   const s = seed >>> 0;
@@ -248,7 +300,33 @@ export function createLoopBuffers(ctx: BaseAudioContext, seed: number = DEFAULT_
   fillChannel(reverb, 0, revL);
   fillChannel(reverb, 1, revR);
 
-  return { wind, creek, reverb };
+  if (options.environment === false) return { wind, creek, reverb };
+  return { wind, creek, reverb, ...createEnvironmentBuffers(ctx, s) };
+}
+
+function stereoBuffer(ctx: BaseAudioContext, [left, right]: readonly [Float32Array, Float32Array]): AudioBuffer {
+  const buffer = ctx.createBuffer(2, left.length, ctx.sampleRate);
+  fillChannel(buffer, 0, left);
+  fillChannel(buffer, 1, right);
+  return buffer;
+}
+
+/**
+ * Generates the spec 06 rain (6 s seamless) and cricket (8 s) stereo loops at `ctx.sampleRate`
+ * (Requirements 12.1, 12.2). Both are peak-normalized to 0.95 by `weatherAudio`, so
+ * RAIN_PEAK = CRICKET_PEAK = 1 bound them. About 5 MB of Float32 and 30 to 45 ms at 48 kHz
+ * (measured in Node on Apple silicon), so the live soundscape runs it one task after unlock.
+ */
+export function createEnvironmentBuffers(
+  ctx: BaseAudioContext,
+  seed: number = DEFAULT_AUDIO_SEED,
+): EnvironmentBuffers {
+  const s = seed >>> 0;
+  const sr = ctx.sampleRate;
+  return {
+    rain: stereoBuffer(ctx, generateRainLoop((s ^ RAIN_SEED_SALT) >>> 0, sr)),
+    crickets: stereoBuffer(ctx, generateCricketLoop((s ^ CRICKET_SEED_SALT) >>> 0, sr)),
+  };
 }
 
 /** One full sine cycle of LFO_TABLE_LEN samples at `ctx.sampleRate`, amplitude 1, loops seamlessly. */
@@ -295,6 +373,8 @@ const internals = new WeakMap<AudioGraph, GraphInternals>();
  *   creek: stereo loop -> lowpass -> StereoPanner -> creek gain -> master
  *   birds: [per song: voice -> StereoPanner -> dry gain] -> bird gain -> master
  *          [per song: voice (mono) -> send gain] -> reverb (ConvolverNode) -> bird gain
+ *   rain:  stereo loop -> rain gain -> master         (spec 06; source once buffers attach)
+ *   crickets: stereo loop -> cricket gain -> master   (spec 06; source once buffers attach)
  *   master -> DynamicsCompressor -> destination
  *
  * Wind LFOs: each filter's `frequency.value` is the sweep base from `windLfoWiring` and a
@@ -413,15 +493,43 @@ export function buildAudioGraph(
   reverb.connect(birdGain);
   birdGain.connect(master);
 
+  // ---- environment layers (spec 06): looped stereo source -> layer gain -> master ----
+  const rainGain = ctx.createGain();
+  rainGain.gain.value = nonNegative(mix.rain);
+  rainGain.connect(master);
+  const cricketGain = ctx.createGain();
+  cricketGain.gain.value = nonNegative(mix.crickets);
+  cricketGain.connect(master);
+  let rainSource: AudioBufferSourceNode | null = null;
+  let cricketSource: AudioBufferSourceNode | null = null;
+
   const sources: AudioBufferSourceNode[] = [windSource, creekSource, lfos.bandpass.source, lfos.lowpass.source];
   const nodes: AudioNode[] = [
     master, compressor, windSource, bandpass, lowpass, windGain,
     lfos.bandpass.source, lfos.bandpass.depth, lfos.lowpass.source, lfos.lowpass.depth,
     creekSource, creekLowpass, creekPanner, creekGain,
     birdGain, reverb,
+    rainGain, cricketGain,
   ];
   const state: GraphInternals = { voices: new Set(), songs: new Set(), disposed: false };
   let started = false;
+  /** A looped environment source; attached after `start()` it starts at `currentTime`. */
+  const loopSource = (buffer: AudioBuffer, gain: GainNode): AudioBufferSourceNode => {
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    src.connect(gain);
+    sources.push(src);
+    nodes.push(src);
+    if (started) src.start(ctx.currentTime);
+    return src;
+  };
+  const attachEnvironmentBuffers = (env: EnvironmentBuffers): boolean => {
+    if (state.disposed || rainSource || cricketSource) return false;
+    rainSource = loopSource(env.rain, rainGain);
+    cricketSource = loopSource(env.crickets, cricketGain);
+    return true;
+  };
 
   const graph: AudioGraph = {
     ctx,
@@ -430,6 +538,19 @@ export function buildAudioGraph(
     wind: { source: windSource, bandpass, lowpass, gain: windGain, lfos },
     creek: { source: creekSource, lowpass: creekLowpass, panner: creekPanner, gain: creekGain },
     birds: { gain: birdGain, reverb },
+    rain: {
+      gain: rainGain,
+      get source() {
+        return rainSource;
+      },
+    },
+    crickets: {
+      gain: cricketGain,
+      get source() {
+        return cricketSource;
+      },
+    },
+    attachEnvironmentBuffers,
     get started() {
       return started;
     },
@@ -442,6 +563,8 @@ export function buildAudioGraph(
       const t = when !== undefined && Number.isFinite(when) ? Math.max(when, ctx.currentTime) : ctx.currentTime;
       windSource.start(t);
       creekSource.start(t);
+      rainSource?.start(t);
+      cricketSource?.start(t);
       for (const which of ['bandpass', 'lowpass'] as const) {
         const lfo = lfos[which];
         const phase = wrap01(config.lfoPhases?.[which], DEFAULT_WIND_LFO_PHASES[which]);
@@ -479,6 +602,9 @@ export function buildAudioGraph(
     },
   };
   internals.set(graph, state);
+  if (buffers.rain && buffers.crickets) {
+    attachEnvironmentBuffers({ rain: buffers.rain, crickets: buffers.crickets });
+  }
   return graph;
 }
 
@@ -690,12 +816,19 @@ export const MB_WIND_BREATHE = 1.15;
  * 10 Hz creek ramps never shorten a long duck/restore glide (3 tau reaches ~95%).
  */
 export const MB_TRANSITION_S = 3 * MB_DUCK_TAU;
+/** Rain multiplier during the `still`/`swell` phases (spec 06 Requirement 11.8). */
+export const MB_RAIN_DUCK = 0.4;
+/** Cricket multiplier during the `still`/`swell` phases (spec 06 Requirement 11.8). */
+export const MB_CRICKET_DUCK = 0.2;
 /** Duck state for the `still`/`swell` phases. */
-export const MB_DUCK: Readonly<{ wind: number; creek: number; birds: number }> = Object.freeze({
-  wind: MB_WIND_BREATHE,
-  creek: MB_CREEK_DUCK,
-  birds: MB_BIRD_DUCK,
-});
+export const MB_DUCK: Readonly<{ wind: number; creek: number; birds: number; rain: number; crickets: number }> =
+  Object.freeze({
+    wind: MB_WIND_BREATHE,
+    creek: MB_CREEK_DUCK,
+    birds: MB_BIRD_DUCK,
+    rain: MB_RAIN_DUCK,
+    crickets: MB_CRICKET_DUCK,
+  });
 
 /** Completion cue: delay after the complete/cancel event, in seconds (lets the restore begin). */
 export const CUE_DELAY_S = 1.5;
@@ -726,6 +859,16 @@ export interface SoundscapeApi {
   setBirdActivity(activity: BirdActivity): void;
   /** The current Bird_Activity; `day` by default. */
   getBirdActivity(): BirdActivity;
+  /**
+   * Sets the environment audio (spec 06 Requirements 11.5 to 11.7). Each field is validated on
+   * its own: a non-finite field uses its `DEFAULT_ENV_AUDIO` value, `windFactor` is clamped to
+   * [0.4, 1.6], `rain` and `night` to [0, 1]. While locked the value is recorded and applied at
+   * unlock; while unlocked every layer gain and both wind filter bases glide with ENV_AUDIO_TAU.
+   * Wind strength for the filter bases is recovered from `windFactor = 0.4 + 1.2 s`.
+   */
+  setEnvironmentAudio(env: EnvAudio): void;
+  /** The recorded environment audio (validated); `DEFAULT_ENV_AUDIO` by default. */
+  getEnvironmentAudio(): EnvAudio;
 }
 
 export interface Soundscape extends SoundscapeApi {
@@ -769,12 +912,46 @@ export interface DuckState {
   readonly wind: number;
   readonly creek: number;
   readonly birds: number;
+  readonly rain: number;
+  readonly crickets: number;
 }
 
 const LAYERS: readonly SoundLayer[] = ['wind', 'creek', 'birds'];
-/** Per-layer node-gain caps: the safe mix at full levels, whose worst case is <= MASTER_CEILING. */
-const FULL_MIX: SafeMix = computeSafeMix({ wind: 1, creek: 1, birds: 1 }, false);
-const NO_DUCK: DuckState = Object.freeze({ wind: 1, creek: 1, birds: 1 });
+/** Slider levels of the per-layer node-gain caps (the full-level safe mix). */
+const FULL_LEVELS: LayerLevels = Object.freeze({ wind: 1, creek: 1, birds: 1 });
+const NO_DUCK: DuckState = Object.freeze({ wind: 1, creek: 1, birds: 1, rain: 1, crickets: 1 });
+
+function sameDuck(a: DuckState, b: DuckState): boolean {
+  return (
+    a.wind === b.wind && a.creek === b.creek && a.birds === b.birds && a.rain === b.rain && a.crickets === b.crickets
+  );
+}
+
+function envField(v: number, lo: number, hi: number, fallback: number): number {
+  if (!Number.isFinite(v)) return fallback;
+  return v <= lo ? lo : v > hi ? hi : v; // `<= lo` also maps -0 to +0 for lo = 0
+}
+
+/** Validates every EnvAudio field on its own (non-finite: default; out of range: clamped). */
+function sanitizeEnvAudio(env: EnvAudio | null | undefined): EnvAudio {
+  const e = (env ?? DEFAULT_ENV_AUDIO) as Partial<EnvAudio>;
+  return Object.freeze({
+    windFactor: envField(Number(e.windFactor), WIND_FACTOR_MIN, WIND_FACTOR_MAX, DEFAULT_ENV_AUDIO.windFactor),
+    rain: envField(Number(e.rain), 0, 1, DEFAULT_ENV_AUDIO.rain),
+    night: envField(Number(e.night), 0, 1, DEFAULT_ENV_AUDIO.night),
+  });
+}
+
+/**
+ * Wind strength from the EnvAudio wind factor, the inverse of `windLevelFactor`
+ * (`f = 0.4 + 1.2 s`), clamped to [0, 1]. The default factor 1 maps to exactly 0.5, so the
+ * default filter base stays 485 Hz.
+ */
+export function windStrengthOfFactor(windFactor: number): number {
+  if (!Number.isFinite(windFactor) || windFactor === DEFAULT_ENV_AUDIO.windFactor) return 0.5;
+  const s = (windFactor - WIND_FACTOR_MIN) / 1.2;
+  return s <= 0 ? 0 : s > 1 ? 1 : s;
+}
 
 function capGain(v: number, max: number): number {
   if (!Number.isFinite(v) || v <= 0) return 0;
@@ -873,6 +1050,15 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
   /** Current Bird_Activity (spec 04b Requirement 4.3); recorded even while locked. */
   let activity: BirdActivity = 'day';
 
+  // Environment audio (spec 06). Recorded even while locked (Requirement 11.7). `fullMix` is the
+  // per-layer node-gain cap: the full-level safe mix for the current env, worst case <= 0.85.
+  let envAudio: EnvAudio = DEFAULT_ENV_AUDIO;
+  let fullMix: SafeMix = computeSafeMix(FULL_LEVELS, false, envAudio);
+  /** Until this context time, creek updates keep ENV_AUDIO_TAU so they never shorten an env glide. */
+  let envTransitionUntil = Number.NEGATIVE_INFINITY;
+  /** Pending one-shot task that generates and attaches the rain and cricket loops after unlock. */
+  let envBuffersTimer: ReturnType<typeof setTimeout> | null = null;
+
   const listeners = new Set<(s: SoundscapeState) => void>();
   let lastEmitted: SoundscapeState | null = null;
   const warned = new Set<string>();
@@ -932,28 +1118,82 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
 
   // ---- mix ----
 
+  /**
+   * Node-gain targets: the env-aware safe mix times the duck multipliers (and the creek
+   * proximity factor), each capped at the env-aware full-level mix. Every capped gain is at most
+   * its `fullMix` field, so the worst case stays <= worstCaseAmplitude(fullMix) <= 0.85 for any
+   * duck, including the wind breathe above 1 (spec 06 Requirement 13.5). With the default env
+   * the wind, creek and bird targets equal spec 04's and rain and crickets are 0.
+   */
   function layerTargets(): SafeMix {
-    const mix = computeSafeMix(levels, false);
+    const mix = computeSafeMix(levels, false, envAudio);
     return {
       master: muted ? 0 : mix.master,
-      wind: capGain(mix.wind * nonNegFactor(duck.wind), FULL_MIX.wind),
-      creek: capGain(mix.creek * nonNegFactor(duck.creek) * creekFactor, FULL_MIX.creek),
-      birds: capGain(mix.birds * nonNegFactor(duck.birds), FULL_MIX.birds),
+      wind: capGain(mix.wind * nonNegFactor(duck.wind), fullMix.wind),
+      creek: capGain(mix.creek * nonNegFactor(duck.creek) * creekFactor, fullMix.creek),
+      birds: capGain(mix.birds * nonNegFactor(duck.birds), fullMix.birds),
+      rain: capGain(mix.rain * nonNegFactor(duck.rain), fullMix.rain),
+      crickets: capGain(mix.crickets * nonNegFactor(duck.crickets), fullMix.crickets),
     };
   }
 
   /**
-   * Ramps master and layer gains to the current targets (levels, muted, duck, creek factor).
-   * `layerTau` lets the micro-break reaction (task 3.3) use MB_DUCK_TAU for the layers; the
-   * master always uses RAMP_TAU.
+   * Ramps master and layer gains to the current targets (levels, muted, duck, creek factor,
+   * env). `layerTau` lets the micro-break reaction (task 3.3) use MB_DUCK_TAU and the
+   * environment use ENV_AUDIO_TAU for the layers; the master always uses RAMP_TAU. Rain and
+   * crickets change only with the env or the duck, so they never glide faster than
+   * ENV_AUDIO_TAU (a slider change does not speed up an env glide of those layers).
    */
   function applyMix(layerTau: number = RAMP_TAU): void {
     if (!ctx || !graph || disposed) return;
     const t = layerTargets();
+    const envTau = Math.max(layerTau, ENV_AUDIO_TAU);
     rampParam(ctx, graph.master.gain, t.master, RAMP_TAU);
     rampParam(ctx, graph.wind.gain.gain, t.wind, layerTau);
     rampParam(ctx, graph.creek.gain.gain, t.creek, layerTau);
     rampParam(ctx, graph.birds.gain.gain, t.birds, layerTau);
+    rampParam(ctx, graph.rain.gain.gain, t.rain, envTau);
+    rampParam(ctx, graph.crickets.gain.gain, t.crickets, envTau);
+  }
+
+  /**
+   * Moves both wind filter bases (the intrinsic `frequency` value the LFO depth adds to) to
+   * `clampFrequency(windCutoffBase(s), sr)` (Requirement 11.6). The LFO depth stays fixed, so
+   * the realized sweep is base ± 265 Hz, inside [123, 847] Hz. `tau` null sets the value
+   * directly (before the sources start at unlock, so it is not a step during operation).
+   */
+  function applyWindFilterBase(tau: number | null): void {
+    if (!ctx || !graph || disposed) return;
+    const base = clampFrequency(windCutoffBase(windStrengthOfFactor(envAudio.windFactor)), ctx.sampleRate);
+    for (const filter of [graph.wind.bandpass, graph.wind.lowpass]) {
+      if (tau === null) filter.frequency.value = base;
+      else rampParam(ctx, filter.frequency, base, tau);
+    }
+  }
+
+  /**
+   * Generates the rain and cricket loops one task after unlock (outside the gesture call stack,
+   * so the resume and the first frame are not delayed by ~30-45 ms of synthesis) and attaches
+   * them to the graph. Their gains already follow the env, so a recorded rain or night is heard
+   * as soon as the sources start. A failure only leaves the two layers silent.
+   */
+  function scheduleEnvironmentBuffers(c: AudioContext, g: AudioGraph): void {
+    envBuffersTimer = setTimeout(() => {
+      envBuffersTimer = null;
+      if (disposed || ctx !== c || graph !== g) return;
+      try {
+        g.attachEnvironmentBuffers(createEnvironmentBuffers(c, seed));
+      } catch (err) {
+        warnOnce('environment', 'The rain and cricket loops could not be built; those layers stay silent.', err);
+      }
+    }, 0);
+  }
+
+  function cancelEnvironmentBuffers(): void {
+    if (envBuffersTimer !== null) {
+      clearTimeout(envBuffersTimer);
+      envBuffersTimer = null;
+    }
   }
 
   /**
@@ -962,7 +1202,7 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
    */
   function setDuck(next: DuckState, tau: number): void {
     if (disposed) return;
-    if (duck.wind === next.wind && duck.creek === next.creek && duck.birds === next.birds) return;
+    if (sameDuck(duck, next)) return;
     duck = next;
     if (!ctx || !graph) return;
     duckTransitionUntil = ctx.currentTime + MB_TRANSITION_S;
@@ -982,7 +1222,7 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
     lastCreekAt = now;
     const c = creekControl(pose);
     creekFactor = c.gainFactor;
-    const gainTau = now < duckTransitionUntil ? MB_DUCK_TAU : RAMP_TAU;
+    const gainTau = now < duckTransitionUntil ? MB_DUCK_TAU : now < envTransitionUntil ? ENV_AUDIO_TAU : RAMP_TAU;
     rampParam(ctx, graph.creek.panner.pan, c.pan);
     rampParam(ctx, graph.creek.gain.gain, layerTargets().creek, gainTau);
   }
@@ -1158,6 +1398,7 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
   function teardownFailedUnlock(c: AudioContext): void {
     c.removeEventListener('statechange', onStateChange);
     visibility?.removeEventListener('visibilitychange', onVisibility);
+    cancelEnvironmentBuffers();
     graph?.dispose();
     graph = null;
     asPromise(() => c.close()).catch(() => undefined);
@@ -1208,13 +1449,16 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
       const pose = readPose();
       const initialCreek = creekControl(pose);
       creekFactor = initialCreek.gainFactor;
-      const buffers = createLoopBuffers(c, seed); // wind mono, creek stereo at ctx.sampleRate
-      const t = layerTargets();
+      // Wind mono, creek stereo at ctx.sampleRate; rain and crickets follow one task later.
+      const buffers = createLoopBuffers(c, seed, { environment: false });
+      const t = layerTargets(); // includes the env recorded while locked (11.7)
       // Master starts at 0 and glides to its target, so the first sound fades in.
       graph = buildAudioGraph(c, buffers, { mix: { ...t, master: 0 } });
       graph.creek.panner.pan.value = initialCreek.pan;
+      applyWindFilterBase(null);
       lastCreekAt = c.currentTime;
       graph.start();
+      scheduleEnvironmentBuffers(c, graph);
       applyMix();
       planChunk(c.currentTime);
       timer = setInterval(tickBirds, SCHED_TICK_MS);
@@ -1288,6 +1532,29 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
     return activity;
   }
 
+  /**
+   * Environment audio (spec 06 Requirements 11.5 to 11.7, 13.1 to 13.6). Recomputes the
+   * env-aware cap and, while unlocked, glides every layer gain and both wind filter bases with
+   * ENV_AUDIO_TAU. During a micro-break duck glide the layers keep MB_DUCK_TAU, so an env push
+   * never shortens it. Unchanged values are ignored.
+   */
+  function setEnvironmentAudio(next: EnvAudio): void {
+    if (disposed) return;
+    const e = sanitizeEnvAudio(next);
+    if (e.windFactor === envAudio.windFactor && e.rain === envAudio.rain && e.night === envAudio.night) return;
+    envAudio = e;
+    fullMix = computeSafeMix(FULL_LEVELS, false, envAudio);
+    if (!ctx || !graph) return; // locked: recorded, applied when the graph is built (11.7)
+    const now = ctx.currentTime;
+    envTransitionUntil = now + 3 * ENV_AUDIO_TAU;
+    applyMix(now < duckTransitionUntil ? Math.max(MB_DUCK_TAU, ENV_AUDIO_TAU) : ENV_AUDIO_TAU);
+    applyWindFilterBase(ENV_AUDIO_TAU);
+  }
+
+  function getEnvironmentAudio(): EnvAudio {
+    return envAudio;
+  }
+
   function getLayerLevels(): LayerLevels {
     return Object.freeze({ wind: levels.wind, creek: levels.creek, birds: levels.birds });
   }
@@ -1333,6 +1600,7 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
       clearInterval(timer);
       timer = null;
     }
+    cancelEnvironmentBuffers();
     visibility?.removeEventListener('visibilitychange', onVisibility);
     const c = ctx;
     if (c) {
@@ -1357,6 +1625,8 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
     getLayerLevels,
     setBirdActivity,
     getBirdActivity,
+    setEnvironmentAudio,
+    getEnvironmentAudio,
     update,
     dispose,
   };

@@ -19,8 +19,16 @@
 // it adds an escalating synthetic triangle load to the real scene at High and Low, times
 // synchronized frames, and reports the sustainable triangle count and a proposed shipped budget.
 // It never changes the enforced budgets. The log is also written to tmp/budget.log.
+//
+// Spec 06 (Requirements 16.2, 16.4, 17.1-17.6): the default run also renders every Time_Preset and
+// Weather_Preset through the URL query at High (night and rain also at Low): non-blank, budgets, no
+// GL errors, night mean luma >= 14, rain >= 1,000 lines and a changing upper frame. Then it steps
+// setMood('quiet-night') from the default at 50 ms for 40 s with the loop stopped and fails on a
+// frame-to-frame mean luma change above 2.0 or a bake frame above 2 x its neighbours + 0.5. JPEGs go
+// to tmp/shots/env-*.jpg. `--budget` adds the environment section (preset and transition p95 against
+// the default, bake median) and appends it to tmp/budget.log.
 import { createServer } from 'node:http';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -1157,9 +1165,426 @@ function reportBudget(r) {
   console.log(`-> ${BUDGET_LOG.slice(ROOT.length + 1)}`);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Spec 06: environment presets, the quiet-night transition and the environment budget
+// ---------------------------------------------------------------------------------------------
+
+/** Time_Presets and Weather_Presets rendered through the URL query (Requirement 17.1). */
+const ENV_TIME_PRESETS = ['dawn', 'morning', 'noon', 'golden-hour', 'dusk', 'night'];
+const ENV_WEATHER_PRESETS = ['clear', 'overcast', 'mist', 'rain'];
+/** Presets also rendered at Low. */
+const ENV_LOW_PRESETS = new Set(['time=night', 'weather=rain']);
+/** Night mean luma floor, 0-255 (Requirement 17.2). */
+const ENV_NIGHT_LUMA_MIN = 14;
+/** Rain must draw at least this many line primitives (Requirement 17.3). */
+const ENV_RAIN_MIN_LINES = 1000;
+/** Upper part of the frame compared between two rain steps (top 45 %). */
+const ENV_UPPER_FRACTION = 0.45;
+/** A pixel counts as changed when its 0-255 luma moved by at least this much. */
+const ENV_UPPER_PIXEL_DELTA = 2;
+/** At least this fraction of the upper pixels must change between the two rain steps. */
+const ENV_UPPER_CHANGED_MIN = 0.001;
+/** Stepped quiet-night transition (Requirements 17.5, 17.6). */
+const ENV_TRANSITION_STEP_MS = 50;
+const ENV_TRANSITION_S = 40;
+const ENV_MAX_LUMA_STEP = 2.0;
+const ENV_BAKE_POP_FACTOR = 2;
+const ENV_BAKE_POP_SLACK = 0.5;
+/** Every Nth transition frame is saved as a JPEG. */
+const ENV_TRANSITION_SHOT_EVERY = 40;
+/** --budget environment section (Requirement 16.4). */
+const ENV_BUDGET_WARMUP = 60; // page-load work (GC, late compiles) settles within the first second
+const ENV_BUDGET_FRAMES = 240;
+const ENV_BUDGET_PRESET_SLACK = { ms: 1.0, rel: 0.1 };
+const ENV_BUDGET_TRANSITION_SLACK = { ms: 1.5, rel: 0.15 };
+const ENV_BUDGET_TRANSITION_S = 25;
+const ENV_BAKE_MEDIAN_MAX_MS = 4;
+
+/** Attaches the failure listeners (console errors, GL warnings, page errors, requests). */
+function watchPage(page, tag = '') {
+  const prefix = tag ? `${tag}: ` : '';
+  page.on('console', (msg) => {
+    const type = msg.type();
+    const text = msg.text();
+    if (type === 'error') failures.push(`${prefix}console.error: ${text}`);
+    else if (type === 'warning' && GL_WARNING.test(text) && !GL_READBACK_NOTE.test(text)) {
+      failures.push(`${prefix}GL warning: ${text}`);
+    }
+  });
+  page.on('pageerror', (err) => failures.push(`${prefix}pageerror: ${err.message}`));
+  page.on('request', (req) => {
+    if (!req.url().startsWith(url) && !req.url().startsWith('data:')) {
+      failures.push(`${prefix}external request: ${req.url()}`);
+    }
+  });
+}
+
+/** Opens the app with a query in a fresh, watched page and waits for #loading.ready. */
+async function openApp(query, tag, pageOptions = { viewport: VIEWPORT, deviceScaleFactor: 1 }) {
+  const page = await browser.newPage(pageOptions);
+  watchPage(page, tag);
+  await page.goto(`${url}${query ? `?${query}` : ''}`, { waitUntil: 'load' });
+  await page.waitForSelector('#loading.ready', { state: 'attached', timeout: READY_TIMEOUT_MS });
+  return page;
+}
+
+/**
+ * Renders one preset (loop stopped, boot pose): two steps 50 ms apart, the second captured as a
+ * JPEG in the same task. Reports luma mean / stddev of the JPEG, budgets, line count, GL error
+ * and the fraction of upper-frame pixels that changed between the two steps (raw drawing buffer).
+ */
+async function capturePreset(page, quality) {
+  return page.evaluate(
+    async (o) => {
+      const app = window.__app;
+      if (!app || !app.ready) throw new Error('window.__app is missing or not ready');
+      app.stopLoop();
+      app.setQuality(o.quality);
+      const gl = app.renderer.getContext();
+      const W = gl.drawingBufferWidth;
+      const H = gl.drawingBufferHeight;
+      const rows = Math.max(1, Math.floor(H * o.upperFraction));
+      const y0 = H - rows; // GL rows count from the bottom; the upper part is the top rows
+      const a = new Uint8Array(W * rows * 4);
+      const b = new Uint8Array(W * rows * 4);
+      const t0 = 100_000;
+      app.stepFrame(t0);
+      app.stepFrame(t0 + 50); // settle: first frame after setQuality may compile
+      gl.readPixels(0, y0, W, rows, gl.RGBA, gl.UNSIGNED_BYTE, a);
+      app.stepFrame(t0 + 100);
+      gl.readPixels(0, y0, W, rows, gl.RGBA, gl.UNSIGNED_BYTE, b);
+      const dataUrl = app.renderer.domElement.toDataURL('image/jpeg', 0.85);
+      const m = app.getMetrics();
+      const lines = app.renderer.info.render.lines;
+      const glError = gl.getError();
+      let changed = 0;
+      for (let i = 0; i < a.length; i += 4) {
+        const la = 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
+        const lb = 0.2126 * b[i] + 0.7152 * b[i + 1] + 0.0722 * b[i + 2];
+        if (Math.abs(la - lb) >= o.pixelDelta) changed++;
+      }
+      const img = new Image();
+      img.src = dataUrl;
+      await img.decode();
+      const w = 240;
+      const h = Math.max(1, Math.round((img.height / img.width) * w));
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, w, h);
+      const px = ctx.getImageData(0, 0, w, h).data;
+      let sum = 0;
+      let sumSq = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        const l = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+        sum += l;
+        sumSq += l * l;
+      }
+      const n = w * h;
+      const mean = sum / n;
+      return {
+        resolved: m.quality,
+        drawCalls: m.drawCalls,
+        triangles: m.triangles,
+        lines,
+        glError,
+        exposure: app.renderer.toneMappingExposure,
+        mean,
+        stddev: Math.sqrt(Math.max(0, sumSq / n - mean * mean)),
+        upperChanged: changed / (W * rows),
+        dataUrl,
+      };
+    },
+    { quality, upperFraction: ENV_UPPER_FRACTION, pixelDelta: ENV_UPPER_PIXEL_DELTA },
+  );
+}
+
+/** Checks the frame budgets of one metrics record. */
+function checkBudgets(name, quality, m) {
+  const callBudget = DRAW_CALL_BUDGET[quality];
+  const triBudget = TRIANGLE_BUDGET[quality];
+  if (!(m.drawCalls > 0) || !(m.triangles > 0)) failures.push(`${name}: nothing drawn`);
+  if (!(m.drawCalls <= callBudget)) failures.push(`${name}: ${m.drawCalls} draw calls exceed budget ${callBudget}`);
+  if (!(m.triangles <= triBudget)) failures.push(`${name}: ${m.triangles} triangles exceed budget ${triBudget}`);
+}
+
+/** Requirements 16.2, 17.1-17.3: each preset through the query, night and rain also at Low. */
+async function runEnvironmentPresets() {
+  const jobs = [
+    ...ENV_TIME_PRESETS.map((p) => `time=${p}`),
+    ...ENV_WEATHER_PRESETS.map((p) => `weather=${p}`),
+  ];
+  for (const query of jobs) {
+    const qualities = ENV_LOW_PRESETS.has(query) ? ['high', 'low'] : ['high'];
+    const page = await openApp(query, `env/${query}`);
+    try {
+      for (const q of qualities) {
+        const r = await capturePreset(page, q);
+        const slug = query.replace('=', '-');
+        const name = `env-${slug}-${q}`;
+        writeFileSync(resolve(SHOTS_DIR, `${name}.jpg`), Buffer.from(r.dataUrl.split(',')[1] ?? '', 'base64'));
+        console.log(
+          `[${name}] resolved=${r.resolved} drawCalls=${r.drawCalls}/${DRAW_CALL_BUDGET[q]} ` +
+            `triangles=${r.triangles}/${TRIANGLE_BUDGET[q]} lines=${r.lines} luma mean=${r.mean.toFixed(2)} ` +
+            `stddev=${r.stddev.toFixed(2)} exposure=${r.exposure.toFixed(4)} ` +
+            `upperChanged=${(r.upperChanged * 100).toFixed(2)}% -> tmp/shots/${name}.jpg`,
+        );
+        if (r.resolved !== q) failures.push(`${name}: resolved quality ${r.resolved}`);
+        if (r.glError !== 0) failures.push(`${name}: gl.getError() = 0x${r.glError.toString(16)}`);
+        if (!(r.stddev >= MIN_LUMA_STDDEV)) failures.push(`${name}: near-zero pixel variance (stddev ${r.stddev.toFixed(2)})`);
+        checkBudgets(name, q, r);
+        if (query === 'time=night' && !(r.mean >= ENV_NIGHT_LUMA_MIN)) {
+          failures.push(`${name}: mean luma ${r.mean.toFixed(2)} below ${ENV_NIGHT_LUMA_MIN}`);
+        }
+        if (query === 'weather=rain') {
+          if (!(r.lines >= ENV_RAIN_MIN_LINES)) failures.push(`${name}: ${r.lines} lines drawn, expected >= ${ENV_RAIN_MIN_LINES}`);
+          if (!(r.upperChanged >= ENV_UPPER_CHANGED_MIN)) {
+            failures.push(
+              `${name}: upper frame did not change between steps (${(r.upperChanged * 100).toFixed(3)}% of pixels)`,
+            );
+          }
+        }
+      }
+    } finally {
+      await page.close();
+    }
+  }
+}
+
+/**
+ * Requirements 17.5, 17.6 (and 16.2 on every frame): from the default boot, loop stopped,
+ * setMood('quiet-night') and 40 s of frames 50 ms apart. Per frame: mean luma of the raw drawing
+ * buffer (every second pixel and row), whether a PMREM bake happened (envBakes), budgets.
+ */
+async function runEnvironmentTransition() {
+  const page = await openApp('', 'env/transition');
+  try {
+    const r = await page.evaluate(
+      (o) => {
+        const app = window.__app;
+        if (!app || !app.ready) throw new Error('window.__app is missing or not ready');
+        app.stopLoop();
+        app.setQuality('high');
+        const gl = app.renderer.getContext();
+        const W = gl.drawingBufferWidth;
+        const H = gl.drawingBufferHeight;
+        const px = new Uint8Array(W * H * 4);
+        function luma() {
+          gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          let s = 0;
+          let n = 0;
+          for (let y = 0; y < H; y += 2) {
+            for (let x = 0; x < W; x += 2) {
+              const i = (y * W + x) * 4;
+              s += 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+              n++;
+            }
+          }
+          return s / n;
+        }
+        let t = 200_000;
+        app.stepFrame(t);
+        app.stepFrame((t += o.stepMs)); // first frame of the run has delta 0; this one settles
+        const startExposure = app.renderer.toneMappingExposure;
+        const startLuma = luma();
+        const bakesBefore = app.getMetrics().envBakes;
+        app.setMood('quiet-night');
+        const frames = Math.round((o.seconds * 1000) / o.stepMs);
+        const rows = [];
+        const shots = [];
+        let prev = startLuma;
+        let glError = 0;
+        let maxCalls = 0;
+        let maxTris = 0;
+        let bakes = bakesBefore;
+        for (let i = 1; i <= frames; i++) {
+          app.stepFrame((t += o.stepMs));
+          const l = luma();
+          const m = app.getMetrics();
+          const bake = m.envBakes !== bakes;
+          bakes = m.envBakes;
+          maxCalls = Math.max(maxCalls, m.drawCalls);
+          maxTris = Math.max(maxTris, m.triangles);
+          rows.push({ d: l - prev, l, bake, exposure: app.renderer.toneMappingExposure });
+          prev = l;
+          if (i % o.shotEvery === 0 || i === 1) {
+            shots.push({ i, dataUrl: app.renderer.domElement.toDataURL('image/jpeg', 0.85) });
+          }
+          const e = gl.getError();
+          if (e !== 0 && glError === 0) glError = e;
+        }
+        return { startLuma, startExposure, rows, shots, glError, maxCalls, maxTris, bakes: bakes - bakesBefore };
+      },
+      { stepMs: ENV_TRANSITION_STEP_MS, seconds: ENV_TRANSITION_S, shotEvery: ENV_TRANSITION_SHOT_EVERY },
+    );
+    for (const s of r.shots) {
+      const name = `env-transition-f${String(s.i).padStart(3, '0')}`;
+      writeFileSync(resolve(SHOTS_DIR, `${name}.jpg`), Buffer.from(s.dataUrl.split(',')[1] ?? '', 'base64'));
+    }
+    let maxStep = 0;
+    let maxAt = -1;
+    let worstPop = null; // largest |bake change| - allowance
+    const rows = r.rows;
+    for (let i = 0; i < rows.length; i++) {
+      const a = Math.abs(rows[i].d);
+      if (a > maxStep) {
+        maxStep = a;
+        maxAt = i + 1;
+      }
+      if (!rows[i].bake) continue;
+      // The four nearest non-bake frames around the bake frame (two on each side when possible).
+      const near = [];
+      for (let k = 1; near.length < 4 && (i - k >= 0 || i + k < rows.length); k++) {
+        for (const j of [i - k, i + k]) {
+          if (near.length < 4 && j >= 0 && j < rows.length && !rows[j].bake) near.push(Math.abs(rows[j].d));
+        }
+      }
+      const allowance = ENV_BAKE_POP_FACTOR * Math.max(0, ...near) + ENV_BAKE_POP_SLACK;
+      const excess = a - allowance;
+      if (!worstPop || excess > worstPop.excess) worstPop = { frame: i + 1, change: rows[i].d, allowance, excess };
+    }
+    const last = rows[rows.length - 1];
+    console.log(
+      `[env/transition] quiet-night from default: ${rows.length} frames x ${ENV_TRANSITION_STEP_MS} ms, ` +
+        `luma ${r.startLuma.toFixed(2)} -> ${last.l.toFixed(2)}, exposure ${r.startExposure.toFixed(4)} -> ` +
+        `${last.exposure.toFixed(4)}, bakes=${r.bakes}, maxFrameLumaChange=${maxStep.toFixed(3)}/${ENV_MAX_LUMA_STEP} ` +
+        `(frame ${maxAt}), maxDrawCalls=${r.maxCalls}/${DRAW_CALL_BUDGET.high} maxTriangles=${r.maxTris}/${TRIANGLE_BUDGET.high}`,
+    );
+    if (worstPop) {
+      console.log(
+        `[env/transition] worst bake frame ${worstPop.frame}: change=${worstPop.change.toFixed(3)} ` +
+          `allowance=${worstPop.allowance.toFixed(3)} (2 x max of 4 neighbouring non-bake changes + 0.5)`,
+      );
+    }
+    console.log(`[env/transition] shots -> tmp/shots/env-transition-f*.jpg (every ${ENV_TRANSITION_SHOT_EVERY} frames)`);
+    if (r.glError !== 0) failures.push(`env/transition: gl.getError() = 0x${r.glError.toString(16)}`);
+    if (!(Math.abs(r.startExposure - EXPOSURE_BASELINE) <= EXPOSURE_TOL)) {
+      failures.push(`env/transition: default boot exposure ${r.startExposure} is not ${EXPOSURE_BASELINE}`);
+    }
+    if (!(maxStep <= ENV_MAX_LUMA_STEP)) {
+      failures.push(`env/transition: frame ${maxAt} mean luma changed by ${maxStep.toFixed(3)} (> ${ENV_MAX_LUMA_STEP})`);
+    }
+    if (worstPop && worstPop.excess > 0) {
+      failures.push(
+        `env/transition: bake frame ${worstPop.frame} luma change ${worstPop.change.toFixed(3)} exceeds ` +
+          `${worstPop.allowance.toFixed(3)}`,
+      );
+    }
+    if (!(r.bakes > 0)) failures.push('env/transition: no PMREM bake happened during the transition');
+    if (!(last.l >= ENV_NIGHT_LUMA_MIN)) failures.push(`env/transition: final night luma ${last.l.toFixed(2)} below ${ENV_NIGHT_LUMA_MIN}`);
+    checkBudgets('env/transition', 'high', { drawCalls: r.maxCalls, triangles: r.maxTris });
+  } finally {
+    await page.close();
+  }
+}
+
+/**
+ * Times synchronized High frames (stepFrame + 1-px readPixels) in a page: `frames` frames 1/60 s
+ * apart after a warm-up, optionally after setMood(). Returns sorted times, bake flags and stats.
+ */
+async function timeEnvironmentFrames(page, { frames, warmup, mood }) {
+  return page.evaluate(
+    (o) => {
+      const app = window.__app;
+      if (!app || !app.ready) throw new Error('window.__app is missing or not ready');
+      app.stopLoop();
+      app.setQuality('high');
+      const gl = app.renderer.getContext();
+      const pixel = new Uint8Array(4);
+      let t = 10_000_000;
+      const step = () => {
+        app.stepFrame((t += 1000 / 60));
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      };
+      for (let i = 0; i < o.warmup; i++) step();
+      if (o.mood) app.setMood(o.mood);
+      const times = [];
+      const bakeTimes = [];
+      const plainTimes = [];
+      let bakes = app.getMetrics().envBakes;
+      for (let i = 0; i < o.frames; i++) {
+        const t0 = performance.now();
+        step();
+        const dt = performance.now() - t0;
+        times.push(dt);
+        const b = app.getMetrics().envBakes;
+        (b !== bakes ? bakeTimes : plainTimes).push(dt);
+        bakes = b;
+      }
+      const pct = (arr, p) => {
+        const s = [...arr].sort((x, y) => x - y);
+        return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : Number.NaN;
+      };
+      return {
+        median: pct(times, 0.5),
+        p95: pct(times, 0.95),
+        bakes: bakeTimes.length,
+        bakeFrameMedian: pct(bakeTimes, 0.5),
+        plainMedian: pct(plainTimes, 0.5),
+        glError: gl.getError(),
+      };
+    },
+    { frames, warmup, mood: mood ?? null },
+  );
+}
+
+/** Requirement 16.4: the --budget environment section. Returns the log lines. */
+async function measureEnvironmentBudget() {
+  const lines = [];
+  const log = (s) => {
+    lines.push(s);
+    console.log(s);
+  };
+  const opts = { viewport: BUDGET_VIEWPORT, deviceScaleFactor: BUDGET_DPR };
+  const run = async (query, timing) => {
+    const page = await openApp(query, `env-budget/${query || 'default'}`, opts);
+    try {
+      return await timeEnvironmentFrames(page, timing);
+    } finally {
+      await page.close();
+    }
+  };
+  log('');
+  log(`Environment (spec 06, Requirement 16.4): High, ${ENV_BUDGET_WARMUP} warm-up + ${ENV_BUDGET_FRAMES} timed frames per preset`);
+  const base = await run('', { frames: ENV_BUDGET_FRAMES, warmup: ENV_BUDGET_WARMUP });
+  log(`  default            median ${base.median.toFixed(2)} ms  p95 ${base.p95.toFixed(2)} ms`);
+  const presetLimit = base.p95 + Math.max(ENV_BUDGET_PRESET_SLACK.ms, ENV_BUDGET_PRESET_SLACK.rel * base.p95);
+  const queries = [...ENV_TIME_PRESETS.map((p) => `time=${p}`), ...ENV_WEATHER_PRESETS.map((p) => `weather=${p}`)];
+  for (const q of queries) {
+    const r = await run(q, { frames: ENV_BUDGET_FRAMES, warmup: ENV_BUDGET_WARMUP });
+    const ok = r.p95 <= presetLimit;
+    log(`  ${q.padEnd(18)} median ${r.median.toFixed(2)} ms  p95 ${r.p95.toFixed(2)} ms  limit ${presetLimit.toFixed(2)}  ${ok ? 'pass' : 'FAIL'}`);
+    if (!ok) failures.push(`env-budget/${q}: p95 ${r.p95.toFixed(2)} ms exceeds ${presetLimit.toFixed(2)} ms`);
+    if (r.glError !== 0) failures.push(`env-budget/${q}: gl.getError() = 0x${r.glError.toString(16)}`);
+  }
+  // Time transition with re-bakes: quiet-night from the default at 60 fps.
+  const frames = Math.round(ENV_BUDGET_TRANSITION_S * 60);
+  const tr = await run('', { frames, warmup: ENV_BUDGET_WARMUP, mood: 'quiet-night' });
+  const trLimit = base.p95 + Math.max(ENV_BUDGET_TRANSITION_SLACK.ms, ENV_BUDGET_TRANSITION_SLACK.rel * base.p95);
+  const trOk = tr.p95 <= trLimit;
+  log(
+    `  transition         median ${tr.median.toFixed(2)} ms  p95 ${tr.p95.toFixed(2)} ms  limit ${trLimit.toFixed(2)}  ` +
+      `${trOk ? 'pass' : 'FAIL'} (setMood('quiet-night'), ${frames} frames at 60 fps, ${tr.bakes} bakes)`,
+  );
+  if (!trOk) failures.push(`env-budget/transition: p95 ${tr.p95.toFixed(2)} ms exceeds ${trLimit.toFixed(2)} ms`);
+  if (!(tr.bakes > 0)) failures.push('env-budget/transition: no bake happened');
+  // Bake cost: median bake-frame time minus the median plain frame time of the same run.
+  const bakeMs = Math.max(0, tr.bakeFrameMedian - tr.plainMedian);
+  const bakeOk = bakeMs <= ENV_BAKE_MEDIAN_MAX_MS;
+  log(
+    `  bake               median ${bakeMs.toFixed(2)} ms (bake frame ${tr.bakeFrameMedian.toFixed(2)} - plain frame ` +
+      `${tr.plainMedian.toFixed(2)})  limit ${ENV_BAKE_MEDIAN_MAX_MS.toFixed(2)}  ${bakeOk ? 'pass' : 'FAIL'}`,
+  );
+  if (!bakeOk) failures.push(`env-budget/bake: median ${bakeMs.toFixed(2)} ms exceeds ${ENV_BAKE_MEDIAN_MAX_MS} ms`);
+  if (tr.glError !== 0) failures.push(`env-budget/transition: gl.getError() = 0x${tr.glError.toString(16)}`);
+  return lines;
+}
+
 const html = readFileSync(DIST_HTML);
 const server = createServer((req, res) => {
-  if (req.url === '/' || req.url === '/index.html') {
+  const path = (req.url ?? '').split('?')[0]; // the spec 06 preview uses ?time=&weather=
+  if (path === '/' || path === '/index.html') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(html);
   } else {
@@ -1194,26 +1619,17 @@ try {
       ? { viewport: BUDGET_VIEWPORT, deviceScaleFactor: BUDGET_DPR }
       : { viewport: VIEWPORT, deviceScaleFactor: 1 },
   );
-  page.on('console', (msg) => {
-    const type = msg.type();
-    const text = msg.text();
-    if (type === 'error') failures.push(`console.error: ${text}`);
-    else if (type === 'warning' && GL_WARNING.test(text) && !GL_READBACK_NOTE.test(text)) {
-      failures.push(`GL warning: ${text}`);
-    }
-  });
-  page.on('pageerror', (err) => failures.push(`pageerror: ${err.message}`));
-  page.on('request', (req) => {
-    if (!req.url().startsWith(url) && !req.url().startsWith('data:')) {
-      failures.push(`external request: ${req.url()}`);
-    }
-  });
+  watchPage(page);
 
   await page.goto(url, { waitUntil: 'load' });
   await page.waitForSelector('#loading.ready', { state: 'attached', timeout: READY_TIMEOUT_MS });
 
   if (BUDGET_MODE) {
     reportBudget(await measureBudget(page));
+    await page.close();
+    const envLines = await measureEnvironmentBudget();
+    appendFileSync(BUDGET_LOG, `${envLines.join('\n')}\n`);
+    console.log(`-> ${BUDGET_LOG.slice(ROOT.length + 1)} (environment section appended)`);
     exitCode = failures.length === 0 ? 0 : 1;
   } else {
     const result = await page.evaluate(
@@ -1405,6 +1821,11 @@ try {
     console.log(`[bundle] src/math IIFE (window.__lnMath): ${mathCode.length} bytes`);
     reportCoverage(await captureCoverage(page));
     reportManualWalk(await runManualWalk(page));
+    await page.close();
+    // Spec 06: presets through the query, then the stepped quiet-night transition. The default
+    // boot exposure at the Window_View (Requirement 17.4) is the glide/reduced check above.
+    await runEnvironmentPresets();
+    await runEnvironmentTransition();
     exitCode = failures.length === 0 ? 0 : 1;
   }
 } catch (err) {

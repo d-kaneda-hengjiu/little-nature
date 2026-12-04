@@ -5,12 +5,14 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  Color,
   DoubleSide,
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
   MeshDepthMaterial,
   MeshLambertMaterial,
+  MeshStandardMaterial,
   Scene,
   Texture,
   type WebGLProgramParametersWithUniforms,
@@ -25,7 +27,13 @@ import {
   placeShrubs,
   placeTrees,
 } from '../../src/math/floraPlacement';
-import { LEAF_ALPHA_TEST, LEAF_SCALE, buildTreesFoliage } from '../../src/scene/treesFoliage';
+import {
+  BARK_ROUGHNESS,
+  BARK_TINT,
+  LEAF_ALPHA_TEST,
+  LEAF_SCALE,
+  buildTreesFoliage,
+} from '../../src/scene/treesFoliage';
 import { createWind } from '../../src/scene/wind';
 import type { TreesHandle } from '../../src/scene/types';
 
@@ -152,6 +160,33 @@ describe('buildTreesFoliage', () => {
     handle.setQuality('high');
     expect(canopy.count).toBe(23600);
     expect(leafScaleOf(mat)).toBe(1.0);
+  });
+
+  // Validates: spec 06 Requirement 9.5
+  it('setWetness lowers bark roughness by 0.20 and darkens albedo by 12 %, exact at 0', () => {
+    const mat = handle.trunks.material as MeshStandardMaterial;
+    const dry = new Color(BARK_TINT);
+    handle.setWetness(1);
+    expect(mat.roughness).toBeCloseTo(BARK_ROUGHNESS - 0.2, 12);
+    expect(mat.color.r).toBeCloseTo(dry.r * 0.88, 12);
+    expect(mat.color.g).toBeCloseTo(dry.g * 0.88, 12);
+    expect(mat.color.b).toBeCloseTo(dry.b * 0.88, 12);
+    handle.setWetness(0);
+    expect(mat.roughness).toBe(BARK_ROUGHNESS);
+    expect(mat.color.equals(dry)).toBe(true);
+  });
+
+  // Validates: spec 06 Requirement 6.9
+  it('setTreelineTint multiplies the treeline color; [1, 1, 1] restores today', () => {
+    const mat = handle.treeline.material as MeshBasicMaterial;
+    const color = mat.color;
+    handle.setTreelineTint([0.2, 0.5, 1.25]);
+    expect(mat.color).toBe(color);
+    expect([color.r, color.g, color.b]).toEqual([0.2, 0.5, 1.25]);
+    handle.setTreelineTint([Number.NaN, 1, 1]);
+    expect([color.r, color.g, color.b]).toEqual([0.2, 0.5, 1.25]);
+    handle.setTreelineTint([1, 1, 1]);
+    expect([color.r, color.g, color.b]).toEqual([1, 1, 1]);
   });
 
   it('dispose() twice does not throw and removes the meshes', () => {

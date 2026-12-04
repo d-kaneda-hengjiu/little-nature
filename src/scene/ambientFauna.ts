@@ -25,17 +25,31 @@ import {
 import { COUNTS, placePebbles, placeRocks, placeTrees, srgbHexToLinear, type TreeSpec } from '../math/floraPlacement';
 import {
   FAUNA_COUNTS,
+  activeLeafCount,
+  butterflyDrop,
   butterflyPose,
+  butterflyTargetCount,
+  fireflyState,
   leafPose,
+  leafSwayGain,
   makeButterflies,
+  makeFireflies,
   makeLeaves,
   makeMotes,
   motePosition,
   type ButterflyParams,
+  type FireflyParams,
   type LeafParams,
   type MoteParams,
 } from '../math/faunaMotion';
-import { advanceMotionClock, createMotionClock, setMotionTarget, type MotionClock } from '../math/motion';
+import { WET_ROUGHNESS, wetAlbedo, wetLook } from '../math/environmentLook';
+import {
+  DEFAULT_WIND_STRENGTH,
+  advanceMotionClock,
+  createMotionClock,
+  setMotionTarget,
+  type MotionClock,
+} from '../math/motion';
 import { mulberry32 } from '../math/prng';
 import { buildTreelineGeometry, computePaddedBounds, writeInstances } from './treesFoliage';
 import { once, type FaunaHandle, type ProceduralTextures, type ResolvedQuality } from './types';
@@ -214,6 +228,9 @@ function buildFallingLeaves(tex: Pick<ProceduralTextures, 'leaf'>, trees: readon
   mesh.frustumCulled = false;
   mesh.castShadow = false;
   mesh.receiveShadow = false;
+  // The per-respawn wind gate in buildAmbientFauna sets the draw count; at the default wind the
+  // first 60 leaves (today's leaves) of the 90-leaf pool are active.
+  mesh.count = activeLeafCount(DEFAULT_WIND_STRENGTH);
   return { mesh, geometry, material, params };
 }
 
@@ -254,13 +271,72 @@ function buildMotes(tex: Pick<ProceduralTextures, 'glow'>): MotePart {
 }
 
 // ---------------------------------------------------------------------------
+// Fireflies
+// ---------------------------------------------------------------------------
+
+export const FIREFLY_COLOR = 0xd8f070;
+export const FIREFLY_SIZE = 0.14;
+
+interface FireflyPart {
+  points: Points;
+  geometry: BufferGeometry;
+  material: PointsMaterial;
+  positions: Float32Array;
+  colors: Float32Array;
+  params: readonly FireflyParams[];
+}
+
+/**
+ * 64 additive glow points. The per-point vertex color is the gray level glow * visibility, so a
+ * dark firefly adds nothing. No fog: fog would tint dark points toward the fog color, and fog
+ * blended into an additive point reads as a haze. Hidden until the firefly visibility is above 0.
+ */
+function buildFireflies(tex: Pick<ProceduralTextures, 'glow'>): FireflyPart {
+  const params = makeFireflies();
+  const positions = new Float32Array(params.length * 3);
+  const colors = new Float32Array(params.length * 3);
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new BufferAttribute(colors, 3));
+  const material = new PointsMaterial({
+    map: tex.glow,
+    color: FIREFLY_COLOR,
+    size: FIREFLY_SIZE,
+    sizeAttenuation: true,
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    fog: false,
+  });
+  const points = new Points(geometry, material);
+  points.name = 'fireflies';
+  points.frustumCulled = false;
+  points.visible = false;
+  return { points, geometry, material, positions, colors, params };
+}
+
+/** Butterfly per-instance scale easing rate (per motion-second) when the visible count changes. */
+export const BUTTERFLY_SCALE_RATE = 0.5;
+
+// ---------------------------------------------------------------------------
 // Handle
 // ---------------------------------------------------------------------------
 
 /**
- * Adds pebbles, rocks, butterflies, falling leaves and pollen motes to `scene`.
+ * Adds pebbles, rocks, butterflies, falling leaves, pollen motes and fireflies to `scene`.
  * `update(tSec)` advances the fauna's own MotionClock and rewrites the 18 wing matrices,
- * 60 leaf matrices and 500 mote positions without allocating three.js objects.
+ * the 90-leaf pool matrices, 500 mote positions and (while visible) 64 firefly positions and
+ * glows without allocating three.js objects.
+ *
+ * Environment (spec 06), all defaults reproduce today's look until `setEnvironment` is called:
+ * - Leaves: a slot's active flag and sway gain change only at its respawn (cycle wrap, envelope 0),
+ *   so no leaf pops or jumps mid-fall. Inactive slots get scale 0; the draw count is the highest
+ *   active slot + 1, so at the default wind exactly today's 60 leaves are drawn.
+ * - Butterflies: each butterfly eases its wing scale toward 1 (index < target count) or 0 at
+ *   BUTTERFLY_SCALE_RATE per motion-second, and drops by `butterflyDrop(wind)`; the mesh is hidden
+ *   when every butterfly has faded.
+ * - Motes: color scaled by daylight; hidden at daylight 0.
  * `setQuality` only toggles rock shadow casting. `dispose()` is idempotent and leaves textures alone.
  */
 export function buildAmbientFauna(
@@ -274,9 +350,36 @@ export function buildAmbientFauna(
   const butterflies = buildButterflies(tex);
   const leaves = buildFallingLeaves(tex, trees);
   const motes = buildMotes(tex);
-  scene.add(pebbles.mesh, rocks.mesh, butterflies.mesh, leaves.mesh, motes.points);
+  const fireflies = buildFireflies(tex);
+  scene.add(pebbles.mesh, rocks.mesh, butterflies.mesh, leaves.mesh, motes.points, fireflies.points);
 
   let clock: MotionClock = createMotionClock();
+  let lastMotionTime = clock.time;
+
+  // Environment inputs (defaults = today's look).
+  let windS = DEFAULT_WIND_STRENGTH;
+  let daylight = 1;
+  let fireflyVis = 0;
+
+  // Leaf gate state, per pool slot.
+  const leafCount = leaves.params.length;
+  const leafActive = new Uint8Array(leafCount);
+  const leafGain = new Float32Array(leafCount);
+  const leafCycle = new Float64Array(leafCount);
+  {
+    const n = activeLeafCount(windS);
+    const g = leafSwayGain(windS);
+    for (let i = 0; i < leafCount; i++) {
+      leafActive[i] = i < n ? 1 : 0;
+      leafGain[i] = g;
+      leafCycle[i] = leafPose(leaves.params[i]!, clock.time, g).cycle;
+    }
+  }
+
+  // Butterfly per-instance scale.
+  const bflyScale = new Float32Array(butterflies.params.length).fill(1);
+
+  const moteBase = new Color(MOTE_COLOR);
 
   // Scratch objects reused every frame.
   const m = new Matrix4();
@@ -285,36 +388,64 @@ export function buildAmbientFauna(
   const pos = new Vector3();
   const scl = new Vector3();
 
-  const writePoses = (t: number): void => {
+  const writePoses = (t: number, motionDt: number): void => {
+    // Butterflies.
     const bp = butterflies.params;
+    const target = butterflyTargetCount(windS, daylight, 0); // daylight already includes 1 - rain
+    const step = BUTTERFLY_SCALE_RATE * motionDt;
+    const drop = butterflyDrop(windS);
+    let bHi = 0;
     for (let i = 0; i < bp.length; i++) {
+      const goal = i < target ? 1 : 0;
+      const cur = bflyScale[i]!;
+      const next = goal > cur ? Math.min(goal, cur + step) : Math.max(goal, cur - step);
+      bflyScale[i] = next;
+      if (next > 0) bHi = i + 1;
       const pose = butterflyPose(bp[i]!, t);
-      pos.set(pose.pos.x, pose.pos.y, pose.pos.z);
+      pos.set(pose.pos.x, pose.pos.y - drop, pose.pos.z);
       const angle = WING_DIHEDRAL + pose.flap;
       // Right wing: roll about the body axis; left wing: mirrored in local x.
       euler.set(0, pose.yaw, angle, 'YXZ');
       quat.setFromEuler(euler);
-      m.compose(pos, quat, scl.set(1, 1, 1));
+      m.compose(pos, quat, scl.set(next, next, next));
       butterflies.mesh.setMatrixAt(i * 2, m);
       euler.set(0, pose.yaw, -angle, 'YXZ');
       quat.setFromEuler(euler);
-      m.compose(pos, quat, scl.set(-1, 1, 1));
+      m.compose(pos, quat, scl.set(-next, next, next));
       butterflies.mesh.setMatrixAt(i * 2 + 1, m);
     }
+    butterflies.mesh.count = bHi * WINGS_PER_BUTTERFLY;
+    butterflies.mesh.visible = bHi > 0;
     butterflies.mesh.instanceMatrix.needsUpdate = true;
 
+    // Falling leaves with the per-respawn wind gate.
     const lp = leaves.params;
+    const nActive = activeLeafCount(windS);
+    let lHi = 0;
     for (let i = 0; i < lp.length; i++) {
-      const pose = leafPose(lp[i]!, t);
+      let pose = leafPose(lp[i]!, t, leafGain[i]!);
+      if (pose.cycle !== leafCycle[i]) {
+        // Respawn: the envelope is 0 here and the sway term is 0 at cycle start.
+        leafCycle[i] = pose.cycle;
+        leafActive[i] = i < nActive ? 1 : 0;
+        const g = leafSwayGain(windS);
+        if (g !== leafGain[i]) {
+          leafGain[i] = g;
+          pose = leafPose(lp[i]!, t, g);
+        }
+      }
+      if (leafActive[i]) lHi = i + 1;
       pos.set(pose.pos.x, pose.pos.y, pose.pos.z);
       euler.set(FALLING_LEAF_TILT + FALLING_LEAF_WOBBLE * Math.sin(pose.spin), pose.spin, 0, 'YXZ');
       quat.setFromEuler(euler);
-      const s = pose.envelope;
+      const s = leafActive[i] ? pose.envelope : 0;
       m.compose(pos, quat, scl.set(s, s, s));
       leaves.mesh.setMatrixAt(i, m);
     }
+    leaves.mesh.count = lHi;
     leaves.mesh.instanceMatrix.needsUpdate = true;
 
+    // Motes.
     const mp = motes.params;
     const arr = motes.positions;
     for (let i = 0; i < mp.length; i++) {
@@ -324,12 +455,31 @@ export function buildAmbientFauna(
       arr[i * 3 + 2] = p.z;
     }
     motes.geometry.getAttribute('position').needsUpdate = true;
+
+    // Fireflies (only while visible).
+    if (fireflyVis > 0) {
+      const fp = fireflies.params;
+      const fpos = fireflies.positions;
+      const fcol = fireflies.colors;
+      for (let i = 0; i < fp.length; i++) {
+        const st = fireflyState(fp[i]!, t);
+        fpos[i * 3] = st.pos.x;
+        fpos[i * 3 + 1] = st.pos.y;
+        fpos[i * 3 + 2] = st.pos.z;
+        const g = st.glow * fireflyVis;
+        fcol[i * 3] = g;
+        fcol[i * 3 + 1] = g;
+        fcol[i * 3 + 2] = g;
+      }
+      fireflies.geometry.getAttribute('position').needsUpdate = true;
+      fireflies.geometry.getAttribute('color').needsUpdate = true;
+    }
   };
 
-  writePoses(0);
+  writePoses(clock.time, 0);
 
   const dispose = once(() => {
-    scene.remove(pebbles.mesh, rocks.mesh, butterflies.mesh, leaves.mesh, motes.points);
+    scene.remove(pebbles.mesh, rocks.mesh, butterflies.mesh, leaves.mesh, motes.points, fireflies.points);
     for (const part of [pebbles, rocks, butterflies, leaves]) {
       part.mesh.dispose(); // frees the instance attributes
       part.geometry.dispose();
@@ -337,7 +487,11 @@ export function buildAmbientFauna(
     }
     motes.geometry.dispose();
     motes.material.dispose();
+    fireflies.geometry.dispose();
+    fireflies.material.dispose();
   });
+
+  const unit = (v: number, fallback: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback);
 
   return {
     pebbles: pebbles.mesh,
@@ -345,15 +499,41 @@ export function buildAmbientFauna(
     butterflies: butterflies.mesh,
     leaves: leaves.mesh,
     motes: motes.points,
+    fireflies: fireflies.points,
     update(tSec: number): void {
       clock = advanceMotionClock(clock, tSec);
-      writePoses(clock.time);
+      const motionDt = Math.max(0, clock.time - lastMotionTime);
+      lastMotionTime = clock.time;
+      writePoses(clock.time, Number.isFinite(motionDt) ? motionDt : 0);
     },
     setQuality(next: ResolvedQuality): void {
       rocks.mesh.castShadow = next === 'high';
     },
     setMotionScale(s: number, immediate = false): void {
       clock = setMotionTarget(clock, s, immediate);
+    },
+    setWetness(w: number): void {
+      const wet = unit(w, 0);
+      const r = WET_ROUGHNESS.rock;
+      rocks.material.roughness = wetLook(wet, ROCK_ROUGHNESS, r.delta, r.floor);
+      pebbles.material.roughness = wetLook(wet, PEBBLE_ROUGHNESS, r.delta, r.floor);
+      const a = wetAlbedo(wet);
+      rocks.material.color.setScalar(a);
+      pebbles.material.color.setScalar(a);
+    },
+    setEnvironment(wind: number, day: number, fireflyVisibility: number, _rain: number): void {
+      // `day` is look.daylight, which already includes (1 - rain); fireflyVisibility likewise.
+      // `_rain` is accepted for the controller contract and not applied again here.
+      windS = unit(wind, DEFAULT_WIND_STRENGTH);
+      daylight = unit(day, 1);
+      fireflyVis = unit(fireflyVisibility, 0);
+      motes.material.color.copy(moteBase).multiplyScalar(daylight);
+      motes.points.visible = daylight > 0;
+      fireflies.points.visible = fireflyVis > 0;
+      if (fireflyVis === 0) {
+        fireflies.colors.fill(0);
+        fireflies.geometry.getAttribute('color').needsUpdate = true;
+      }
     },
     dispose,
   };

@@ -3,6 +3,7 @@ import fc from 'fast-check';
 import {
   BUTTERFLY,
   FAUNA_COUNTS,
+  LEAF_POOL,
   MOTE,
   makeButterflies,
   makeLeaves,
@@ -62,13 +63,14 @@ describe('Feature: 05-loop-coverage-and-manual-camera, Property 10: Fauna stays 
   });
 
   // **Validates: Requirements 4.7, 9.5**
-  it('falling leaves: 60 per seed, inside the world, >= 0.05 above ground or water, envelope 0 at the wrap', () => {
+  it('falling leaves: 90-leaf pool per seed, inside the world, >= 0.05 above ground or water, envelope 0 at the wrap', () => {
     fc.assert(
       fc.property(seedArb, seedArb, timesArb, fc.integer({ min: 1, max: 1000 }), (treeSeed, seed, times, cyc) => {
         const trees = placeTrees(treeSeed);
         const leaves = makeLeaves(trees, seed);
         expect(leaves.length).toBe(FAUNA_COUNTS.leaves);
-        expect(leaves.length).toBe(60);
+        expect(leaves.length).toBe(LEAF_POOL);
+        expect(LEAF_POOL).toBe(90);
         expect(makeLeaves(trees, seed)).toEqual(leaves);
         for (const p of leaves) {
           for (const t of times) {

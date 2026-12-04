@@ -665,12 +665,16 @@ describe('rigMath properties', () => {
                 checkView(p, inp, d, o);
                 checkGain(p, inp, d, o);
               });
+              // Keep the pre-frame time explicitly: `acc - dt` after `acc += dt` is not an exact
+              // inverse in floating point (1.5499999999999998 - 0.04999999999999993 === 1.5), which
+              // made the crossing-frame check reject a correct cut (seed 1703708705).
+              const prevAcc = acc;
               acc += dt;
               check(out.events.length === 0, () => `event during fade: ${JSON.stringify(out.events)}`);
               if (acc >= PAUSE_RAMP_S) check(out.state.gain === 0, () => `gain ${out.state.gain} at ${acc}s`);
               if (out.cut) {
                 check(cutAt < 0, () => 'second cut');
-                check(acc >= FADE_DOWN_S && acc - dt < FADE_DOWN_S, () => `cut at ${acc}s`);
+                check(acc >= FADE_DOWN_S && prevAcc < FADE_DOWN_S, () => `cut at ${acc}s (prev ${prevAcc}s)`);
                 check(Math.abs(out.exposure - FADE_DARK_EXPOSURE) <= 1e-12, () => `cut exposure ${out.exposure}`);
                 cutAt = acc;
               }

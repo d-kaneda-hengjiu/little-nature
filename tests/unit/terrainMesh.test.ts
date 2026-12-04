@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Scene } from 'three';
+import { MeshStandardMaterial, Scene } from 'three';
 import { buildTerrain, TERRAIN_SEGMENTS } from '../../src/scene/terrainMesh';
 import { terrainH } from '../../src/math/terrainHeight';
 import type { TerrainHandle } from '../../src/scene/types';
@@ -68,6 +68,23 @@ describe('buildTerrain', () => {
       expect(Math.hypot(nx, ny, nz)).toBeCloseTo(1, 4);
       expect(ny).toBeGreaterThan(0);
     }
+  });
+
+  // Validates: spec 06 Requirement 9.5
+  it('setWetness moves roughness 0.95 -> 0.70 and albedo 1 -> 0.88, exact at 0', () => {
+    const h = build();
+    const mat = h.mesh.material as MeshStandardMaterial;
+    const color = mat.color;
+    h.setWetness(1);
+    expect(mat.roughness).toBeCloseTo(0.7, 12);
+    expect(mat.color).toBe(color);
+    expect([color.r, color.g, color.b]).toEqual([0.88, 0.88, 0.88]);
+    h.setWetness(0.5);
+    expect(mat.roughness).toBeCloseTo(0.825, 12);
+    h.setWetness(0);
+    expect(mat.roughness).toBe(0.95);
+    expect([color.r, color.g, color.b]).toEqual([1, 1, 1]);
+    expect(mat.vertexColors).toBe(true);
   });
 
   // Validates: Requirements 2.5

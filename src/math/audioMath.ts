@@ -36,6 +36,21 @@ export interface SafeMix {
   readonly wind: number;
   readonly creek: number;
   readonly birds: number;
+  readonly rain: number; // spec 06 rain layer
+  readonly crickets: number; // spec 06 night cricket layer
+}
+
+/**
+ * Environment inputs to the safe mix (spec 06). Defined here, not in environmentLook.ts, so the
+ * audio math has no dependency on the look module; environmentLook imports it from here.
+ *   - windFactor: wind slider multiplier, `windLevelFactor(strength)`, used clamped to [0.4, 1.6];
+ *   - rain: rain intensity in [0, 1];
+ *   - night: night amount in [0, 1].
+ */
+export interface EnvAudio {
+  readonly windFactor: number;
+  readonly rain: number;
+  readonly night: number;
 }
 
 /** Creek geometry mapped to audio controls. */
@@ -164,6 +179,28 @@ export const BIRD_VOICE_PEAK = 1 + HARMONIC_MAX_GAIN; // 1.12
  * 1.12 * 1.6 = 1.792.
  */
 export const BIRD_PEAK = BIRD_VOICE_PEAK * (BIRD_DRY_MAX + BIRD_SEND_MAX * REVERB_L1);
+
+// Environment layers (spec 06, E13 and E14). The rain and cricket loops are peak-normalized to
+// 0.95 per channel and connect straight to their layer gain, so 1.0 bounds each layer's peak.
+export const RAIN_PEAK = 1.0;
+export const CRICKET_PEAK = 1.0;
+/** Max share of the combined wind + creek budget that rain takes (at rain = 1). */
+export const RAIN_SHARE_MAX = 0.5;
+/** Max share of the bird budget that crickets take (at night = 1). */
+export const CRICKET_SHARE_MAX = 0.6;
+/** Internal rain layer level within its share (no slider). */
+export const RAIN_LEVEL = 0.5;
+/** Internal cricket layer level within its share (no slider). */
+export const CRICKET_LEVEL = 0.6;
+/** Rain ducks birds by up to this fraction (birds scale by 1 - 0.6 rain). */
+export const RAIN_BIRD_DUCK = 0.6;
+/** Rain ducks crickets by up to this fraction (crickets scale by 1 - 0.8 rain). */
+export const RAIN_CRICKET_DUCK = 0.8;
+/** Range of the EnvAudio wind slider multiplier. */
+export const WIND_FACTOR_MIN = 0.4;
+export const WIND_FACTOR_MAX = 1.6;
+/** Neutral environment: today's mix (windFactor 1, no rain, no night). */
+export const DEFAULT_ENV_AUDIO: EnvAudio = Object.freeze({ windFactor: 1, rain: 0, night: 0 });
 
 // ---------------------------------------------------------------------------
 // 3. Noise generation and normalization (task 1.2)
@@ -366,6 +403,32 @@ export const WIND_CUTOFF_BASE = (WIND_CUTOFF_MAX + WIND_CUTOFF_MIN) / 2;
 /** Sine depth of the wind cutoff sweep: `(WIND_CUTOFF_MAX - WIND_CUTOFF_MIN) / 2` = 265 Hz (Requirement 4.3). */
 export const WIND_CUTOFF_DEPTH = (WIND_CUTOFF_MAX - WIND_CUTOFF_MIN) / 2;
 
+/** Wind strength clamped to [0, 1]; a non-finite strength uses the default 0.5 (neutral mapping). */
+function clampStrength(s: number): number {
+  if (!Number.isFinite(s)) return 0.5;
+  return s < 0 ? 0 : s > 1 ? 1 : s;
+}
+
+/**
+ * Wind slider multiplier for a wind strength (spec 06 E13, Requirement 11.3): `0.4 + 1.2 s`
+ * with `s` clamped to [0, 1], so the result is in [0.4, 1.6] and exactly 1 at the default 0.5.
+ */
+export function windLevelFactor(s: number): number {
+  // Literal 1.2 (not WIND_FACTOR_MAX - WIND_FACTOR_MIN, which rounds to 1.2000000000000002) so
+  // the default strength maps to exactly 1.
+  return WIND_FACTOR_MIN + 1.2 * clampStrength(s);
+}
+
+/**
+ * Wind filter base cutoff for a wind strength (spec 06, Requirement 11.6):
+ * `WIND_CUTOFF_BASE * (0.8 + 0.4 s)` = [388, 582] Hz with `s` clamped to [0, 1]; 485 Hz at the
+ * default 0.5. The caller clamps the result with `clampFrequency` for the context sample rate.
+ * With the 265 Hz LFO depth the realized sweep stays within [123, 847] Hz.
+ */
+export function windCutoffBase(s: number): number {
+  return WIND_CUTOFF_BASE * (0.8 + 0.4 * clampStrength(s));
+}
+
 /** Sample rate used by `windCutoff` when none is given; [220, 750] is far below the margin at any supported rate. */
 const WIND_DEFAULT_SAMPLE_RATE = 48_000;
 
@@ -514,10 +577,23 @@ export function clampLevel(level: number): number {
  * headless verifier so all use one definition.
  */
 export function worstCaseAmplitude(mix: SafeMix): number {
-  return mix.master * (mix.wind * WIND_PEAK + mix.creek * CREEK_PEAK + mix.birds * BIRD_PEAK);
+  return (
+    mix.master *
+    (mix.wind * WIND_PEAK +
+      mix.creek * CREEK_PEAK +
+      mix.birds * BIRD_PEAK +
+      mix.rain * RAIN_PEAK +
+      mix.crickets * CRICKET_PEAK)
+  );
 }
 
-const SILENT_MIX: SafeMix = Object.freeze({ master: 0, wind: 0, creek: 0, birds: 0 });
+const SILENT_MIX: SafeMix = Object.freeze({ master: 0, wind: 0, creek: 0, birds: 0, rain: 0, crickets: 0 });
+
+/** Clamps a finite value to [0, 1]; a non-finite value returns `fallback` (Requirement 13.7). */
+function clampEnv01(v: number, fallback: number): number {
+  if (!Number.isFinite(v)) return fallback;
+  return v <= 0 ? 0 : v > 1 ? 1 : v; // `<= 0` also maps -0 to +0
+}
 
 /**
  * Budgeted safe-mix solver (D3). Muted returns all zeros (master 0). Otherwise master = 1 and
@@ -532,25 +608,59 @@ const SILENT_MIX: SafeMix = Object.freeze({ master: 0, wind: 0, creek: 0, birds:
  * the ceiling by an ulp; in that case the layer gains are scaled down uniformly until the
  * computed worst case is at or below MASTER_CEILING, so the bound holds exactly as evaluated.
  * Every field is finite and >= 0 for any input, including non-finite levels.
+ *
+ * Environment (spec 06, E13, Requirements 13.1-13.7). With `r = clamp01(env.rain)`,
+ * `n = clamp01(env.night)`, `f = clamp(env.windFactor, 0.4, 1.6)` (non-finite: f = 1, r = n = 0):
+ *
+ *   ρs       = RAIN_SHARE_MAX * r          (rain's share of the wind + creek budget)
+ *   cs       = CRICKET_SHARE_MAX * n       (crickets' share of the bird budget)
+ *   wind     = min(1, level.wind * f) * WIND_BUDGET * (1 - ρs) / WIND_PEAK
+ *   creek    = level.creek * CREEK_BUDGET * (1 - ρs) / CREEK_PEAK
+ *   rain     = RAIN_LEVEL * ρs * (WIND_BUDGET + CREEK_BUDGET) / RAIN_PEAK
+ *   birds    = level.birds * (1 - RAIN_BIRD_DUCK * r) * BIRD_BUDGET * (1 - cs) / BIRD_PEAK
+ *   crickets = CRICKET_LEVEL * (1 - RAIN_CRICKET_DUCK * r) * cs * BIRD_BUDGET / CRICKET_PEAK
+ *
+ * Every level-like factor is <= 1, so the worst case is at most
+ * (W + C)(1 - ρs) + (W + C) ρs + B (1 - cs) + B cs = W + C + B = 0.85 for any input. With
+ * `DEFAULT_ENV_AUDIO` every extra factor is exactly 1 (or the share exactly 0), so wind, creek
+ * and birds equal the spec 04 values bit for bit and rain = crickets = 0. The ulp guard scales
+ * all five layer gains together.
  */
-export function computeSafeMix(levels: LayerLevels, muted: boolean): SafeMix {
+export function computeSafeMix(
+  levels: LayerLevels,
+  muted: boolean,
+  env: EnvAudio = DEFAULT_ENV_AUDIO,
+): SafeMix {
   if (muted) return SILENT_MIX;
-  let wind = (clampLevel(levels.wind) * WIND_BUDGET) / WIND_PEAK;
-  let creek = (clampLevel(levels.creek) * CREEK_BUDGET) / CREEK_PEAK;
-  let birds = (clampLevel(levels.birds) * BIRD_BUDGET) / BIRD_PEAK;
+  const r = clampEnv01(env.rain, 0);
+  const n = clampEnv01(env.night, 0);
+  const wf = env.windFactor;
+  const f = !Number.isFinite(wf) ? 1 : wf < WIND_FACTOR_MIN ? WIND_FACTOR_MIN : wf > WIND_FACTOR_MAX ? WIND_FACTOR_MAX : wf;
+  const rainShare = RAIN_SHARE_MAX * r;
+  const cricketShare = CRICKET_SHARE_MAX * n;
+
+  const windLevel = Math.min(1, clampLevel(levels.wind) * f);
+  let wind = (windLevel * WIND_BUDGET * (1 - rainShare)) / WIND_PEAK;
+  let creek = (clampLevel(levels.creek) * CREEK_BUDGET * (1 - rainShare)) / CREEK_PEAK;
+  let rain = (RAIN_LEVEL * rainShare * (WIND_BUDGET + CREEK_BUDGET)) / RAIN_PEAK;
+  let birds =
+    (clampLevel(levels.birds) * (1 - RAIN_BIRD_DUCK * r) * BIRD_BUDGET * (1 - cricketShare)) / BIRD_PEAK;
+  let crickets = (CRICKET_LEVEL * (1 - RAIN_CRICKET_DUCK * r) * cricketShare * BIRD_BUDGET) / CRICKET_PEAK;
   const master = 1;
-  let worst = worstCaseAmplitude({ master, wind, creek, birds });
+  let worst = worstCaseAmplitude({ master, wind, creek, birds, rain, crickets });
   if (worst > MASTER_CEILING) {
     let k = MASTER_CEILING / worst;
     for (let i = 0; i < 16 && worst > MASTER_CEILING; i++) {
       wind *= k;
       creek *= k;
       birds *= k;
-      worst = worstCaseAmplitude({ master, wind, creek, birds });
+      rain *= k;
+      crickets *= k;
+      worst = worstCaseAmplitude({ master, wind, creek, birds, rain, crickets });
       k = 1 - Number.EPSILON * 4; // later passes only nudge by a few ulps
     }
   }
-  return { master, wind, creek, birds };
+  return { master, wind, creek, birds, rain, crickets };
 }
 
 // ---- Ramp helpers (Requirements 7.1, 7.2) ----

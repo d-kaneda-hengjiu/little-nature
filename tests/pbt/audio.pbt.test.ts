@@ -7,7 +7,9 @@ import {
   BIRD_SEND_MAX,
   BIRD_VOICE_PEAK,
   CREEK_BUDGET,
+  CREEK_PEAK,
   CROSSFADE_S,
+  DEFAULT_ENV_AUDIO,
   HARMONIC_MAX_GAIN,
   LOOP_LEN_S,
   REVERB_L1,
@@ -21,6 +23,7 @@ import {
   SEAM_RMS_WINDOW_S,
   SEAM_SAMPLE_TOL,
   WIND_BUDGET,
+  WIND_PEAK,
   buildSeamlessLoop,
   clampLevel,
   computeSafeMix,
@@ -61,7 +64,30 @@ const inRangeLevels: fc.Arbitrary<LayerLevels> = fc.record({
   birds: fc.double({ min: 0, max: 1, noNaN: true }),
 });
 
-const FIELDS: readonly (keyof SafeMix)[] = ['master', 'wind', 'creek', 'birds'];
+const FIELDS: readonly (keyof SafeMix)[] = ['master', 'wind', 'creek', 'birds', 'rain', 'crickets'];
+
+/**
+ * Reference oracle: the spec 04 (pre spec 06) solver, copied verbatim, so the widened solver can
+ * be checked bit for bit against it on the default environment.
+ */
+function legacySafeMix(levels: LayerLevels): { wind: number; creek: number; birds: number } {
+  let wind = (clampLevel(levels.wind) * WIND_BUDGET) / WIND_PEAK;
+  let creek = (clampLevel(levels.creek) * CREEK_BUDGET) / CREEK_PEAK;
+  let birds = (clampLevel(levels.birds) * BIRD_BUDGET) / BIRD_PEAK;
+  const worstOf = () => wind * WIND_PEAK + creek * CREEK_PEAK + birds * BIRD_PEAK;
+  let worst = worstOf();
+  if (worst > MASTER_CEILING) {
+    let k = MASTER_CEILING / worst;
+    for (let i = 0; i < 16 && worst > MASTER_CEILING; i++) {
+      wind *= k;
+      creek *= k;
+      birds *= k;
+      worst = worstOf();
+      k = 1 - Number.EPSILON * 4;
+    }
+  }
+  return { wind, creek, birds };
+}
 const NORM_TARGET_F32 = Math.fround(NORM_TARGET);
 /** Full-length buffer tests take a few seconds; allow headroom over the 5 s default. */
 const HEAVY_TIMEOUT_MS = 60_000;
@@ -141,6 +167,30 @@ describe('Feature: 04-procedural-soundscape, Property 1: Safe mix is bounded and
     const full = worstCaseAmplitude(computeSafeMix({ wind: 1, creek: 1, birds: 1 }, false));
     expect(full).toBeLessThanOrEqual(MASTER_CEILING);
     expect(full).toBeCloseTo(MASTER_CEILING, 12);
+  });
+
+  // **Validates: Requirements 3.1, 3.2 (spec 04); spec 06 Requirement 13.6**
+  it('the default environment reproduces the spec 04 gains exactly with silent rain and crickets', () => {
+    const nearOne = fc.integer({ min: 0, max: 512 }).map((k) => 1 - k * 2 ** -53);
+    const level = fc.oneof(anyNumber, nearOne);
+    fc.assert(
+      fc.property(fc.record({ wind: level, creek: level, birds: level }), (levels) => {
+        const legacy = legacySafeMix(levels);
+        for (const mix of [
+          computeSafeMix(levels, false),
+          computeSafeMix(levels, false, DEFAULT_ENV_AUDIO),
+          computeSafeMix(levels, false, { windFactor: 1, rain: 0, night: 0 }),
+        ]) {
+          expect(mix.master).toBe(1);
+          expect(mix.wind).toBe(legacy.wind);
+          expect(mix.creek).toBe(legacy.creek);
+          expect(mix.birds).toBe(legacy.birds);
+          expect(mix.rain).toBe(0);
+          expect(mix.crickets).toBe(0);
+        }
+      }),
+      { numRuns: 300 },
+    );
   });
 });
 

@@ -11,6 +11,9 @@
  * Spec 04b (task 3.4): the fake also models ConvolverNode, IIRFilterNode, and
  * `setValueCurveAtTime` (throwing on overlap like a real engine); Requirements 3.3, 3.4, 3.6,
  * 5.2, 5.3, 7.3.
+ *
+ * Spec 06 (task 15.2): rain and cricket layers, `setEnvironmentAudio` glides and wind filter
+ * bases, locked recording, and the environment duck; Requirements 11.5, 11.6, 11.7, 11.8, 12.7.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -21,7 +24,11 @@ import {
   BIRD_STOP_PAD_S,
   CUE_DELAY_S,
   CUE_GAP_S,
+  ENV_AUDIO_TAU,
+  MB_DUCK,
   buildAudioGraph,
+  createEnvironmentBuffers,
+  windStrengthOfFactor,
   createLoopBuffers,
   createSoundscape,
   rampParam,
@@ -34,10 +41,17 @@ import {
   type VisibilitySource,
 } from '../../src/audio/soundscape';
 import {
+  DEFAULT_ENV_AUDIO,
   DEFAULT_LEVELS,
+  MASTER_CEILING,
   MB_DUCK_TAU,
   RAMP_TAU,
+  clampFrequency,
   computeSafeMix,
+  windCutoffBase,
+  worstCaseAmplitude,
+  type EnvAudio,
+  type SafeMix,
   creekControl,
   maxFrequency,
   safeRampTau,
@@ -57,6 +71,7 @@ import {
   type BirdSong,
 } from '../../src/math/birdSong';
 import { cxOf } from '../../src/math/terrainHeight';
+import { CRICKET_LOOP_S } from '../../src/math/weatherAudio';
 import type { ExperienceApi, ExperienceEvent, ExperienceState } from '../../src/scene/types';
 
 // ---------------------------------------------------------------------------
@@ -943,7 +958,7 @@ describe('createSoundscape lifecycle', () => {
     const ss = createSoundscape({ audioContextCtor: Ctor, visibility: null });
     for (const k of [
       'getState', 'subscribe', 'unlock', 'setMuted', 'setLayerLevel', 'getLayerLevels',
-      'setBirdActivity', 'getBirdActivity', 'update', 'dispose',
+      'setBirdActivity', 'getBirdActivity', 'setEnvironmentAudio', 'getEnvironmentAudio', 'update', 'dispose',
     ]) {
       expect(typeof (ss as unknown as Record<string, unknown>)[k]).toBe('function');
     }
@@ -1447,6 +1462,347 @@ describe('Web Audio unavailable (10.7)', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(ss.getState().status).toBe('locked');
     expect(() => ss.update(0.016, ON_CREEK)).not.toThrow();
+    ss.dispose();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Environment audio: rain, crickets, wind factor (spec 06 task 15.2)
+// Requirements 11.5, 11.6, 11.7, 11.8, 12.7.
+// ---------------------------------------------------------------------------
+
+/** Rain and cricket gains: the master inputs that are neither wind, creek, nor bird gains (rain first). */
+function envGains(ctx: FakeAudioContext): { rainGain: FakeGain; cricketGain: FakeGain } {
+  const { master, windGain, creekGain, birdGain } = graphHandles(ctx);
+  const others = master.inputs.filter(
+    (n): n is FakeGain => n instanceof FakeGain && n !== windGain && n !== creekGain && n !== birdGain,
+  );
+  expect(others).toHaveLength(2);
+  return { rainGain: others[0]!, cricketGain: others[1]! };
+}
+
+/** The rain and cricket loop sources (attached after start), told apart by loop length. */
+function envSources(ctx: FakeAudioContext): { rain: FakeBufferSource; crickets: FakeBufferSource } {
+  const late = ctx.nodes.filter(
+    (n): n is FakeBufferSource => n instanceof FakeBufferSource && n.createdSeq > ctx.firstStartSeq,
+  );
+  expect(late).toHaveLength(2);
+  const cricketLen = Math.round(CRICKET_LOOP_S * ctx.sampleRate);
+  const crickets = late.find((s) => s.buffer?.length === cricketLen);
+  const rain = late.find((s) => s !== crickets);
+  expect(crickets).toBeDefined();
+  expect(rain).toBeDefined();
+  return { rain: rain!, crickets: crickets! };
+}
+
+/** The value a param is heading to: the argument of its last value-setting call. */
+function currentTarget(p: FakeParam): number {
+  const last = [...p.log].reverse().find((c) => c.op === 'setTargetAtTime' || c.op === 'value' || c.op === 'setValueAtTime');
+  return last ? last.args[0]! : p.value;
+}
+
+/** Worst-case amplitude of the gains every layer is currently heading to (creek factor included). */
+function appliedWorstCase(ctx: FakeAudioContext): number {
+  const { master, windGain, creekGain, birdGain } = graphHandles(ctx);
+  const { rainGain, cricketGain } = envGains(ctx);
+  const mix: SafeMix = {
+    master: currentTarget(master.gain),
+    wind: currentTarget(windGain.gain),
+    creek: currentTarget(creekGain.gain),
+    birds: currentTarget(birdGain.gain),
+    rain: currentTarget(rainGain.gain),
+    crickets: currentTarget(cricketGain.gain),
+  };
+  return worstCaseAmplitude(mix);
+}
+
+const ENV_TAU = safeRampTau(ENV_AUDIO_TAU);
+const STORM: EnvAudio = { windFactor: 1.6, rain: 1, night: 1 };
+
+describe('environment layers in buildAudioGraph (12.7)', () => {
+  it('plays rain and crickets through their own gains into master, starts them with the beds, and stops/disconnects them on dispose', () => {
+    const ctx = new FakeAudioContext();
+    const buffers = createLoopBuffers(asCtx(ctx), 3); // default: also generates rain and crickets
+    expect(buffers.rain?.numberOfChannels).toBe(2);
+    expect(buffers.crickets?.numberOfChannels).toBe(2);
+    const graph = buildAudioGraph(asCtx(ctx), buffers);
+    const { master } = graphHandles(ctx);
+    for (const layer of [graph.rain, graph.crickets]) {
+      const gain = layer.gain as unknown as FakeGain;
+      const src = layer.source as unknown as FakeBufferSource;
+      expect(src).not.toBeNull();
+      expect(src.loop).toBe(true);
+      expect(src.outputs).toEqual([gain]);
+      expect(gain.outputs).toEqual([master]);
+      // Default mix: environment layers silent.
+      expect(gain.gain.value).toBe(0);
+      expect(src.startCalls).toHaveLength(0);
+    }
+    expect((graph.rain.source as unknown as FakeBufferSource).buffer).toBe(buffers.rain as unknown as FakeBuffer);
+    expect((graph.crickets.source as unknown as FakeBufferSource).buffer).toBe(buffers.crickets as unknown as FakeBuffer);
+
+    ctx.currentTime = 0.5;
+    graph.start();
+    const sources = ctx.nodes.filter((n): n is FakeBufferSource => n instanceof FakeBufferSource);
+    expect(sources).toHaveLength(6);
+    expect(sources.every((s) => s.startCalls.length === 1)).toBe(true);
+    expect((graph.rain.source as unknown as FakeBufferSource).startCalls[0]![0]).toBe(0.5);
+
+    graph.dispose();
+    for (const layer of [graph.rain, graph.crickets]) {
+      const src = layer.source as unknown as FakeBufferSource;
+      expect(src.stopCalls).toBe(1);
+      expect(src.disconnectCount).toBeGreaterThanOrEqual(1);
+      expect((layer.gain as unknown as FakeGain).disconnectCount).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it('attaches the loops once after start, starting them at currentTime; gains exist before (12.7)', () => {
+    const ctx = new FakeAudioContext();
+    const buffers = createLoopBuffers(asCtx(ctx), 3, { environment: false });
+    expect(buffers.rain).toBeUndefined();
+    expect(buffers.crickets).toBeUndefined();
+    const graph = buildAudioGraph(asCtx(ctx), buffers);
+    expect(graph.rain.gain).toBeDefined();
+    expect(graph.crickets.gain).toBeDefined();
+    expect(graph.rain.source).toBeNull();
+    expect(graph.crickets.source).toBeNull();
+    graph.start();
+
+    ctx.currentTime = 2.25;
+    const env = createEnvironmentBuffers(asCtx(ctx), 3);
+    expect(graph.attachEnvironmentBuffers(env)).toBe(true);
+    expect(graph.attachEnvironmentBuffers(env)).toBe(false);
+    for (const layer of [graph.rain, graph.crickets]) {
+      const src = layer.source as unknown as FakeBufferSource;
+      expect(src.startCalls).toEqual([[2.25]]);
+      expect(src.outputs).toEqual([layer.gain as unknown as FakeGain]);
+    }
+    graph.dispose();
+    expect(graph.attachEnvironmentBuffers(env)).toBe(false);
+  });
+});
+
+describe('soundscape environment audio (11.5 to 11.8, 12.7)', () => {
+  it('maps the wind factor back to strength: factor 1 gives 0.5 (485 Hz), the ends give 0 and 1', () => {
+    expect(windStrengthOfFactor(1)).toBe(0.5);
+    expect(windCutoffBase(windStrengthOfFactor(1))).toBeCloseTo(485, 9);
+    expect(windStrengthOfFactor(0.4)).toBe(0);
+    expect(windStrengthOfFactor(1.6)).toBeCloseTo(1, 12);
+    expect(windStrengthOfFactor(Number.NaN)).toBe(0.5);
+  });
+
+  it('attaches rain and crickets one task after unlock and stops/disconnects them on dispose (12.7)', async () => {
+    const { ss, ctx } = await unlocked();
+    const { rainGain, cricketGain } = envGains(ctx);
+    // Not yet attached: only the four bed and LFO sources exist.
+    expect(ctx.nodes.filter((n) => n instanceof FakeBufferSource)).toHaveLength(4);
+    expect(rainGain.inputs).toHaveLength(0);
+
+    ctx.currentTime = 0.3;
+    vi.advanceTimersByTime(0);
+    const { rain, crickets } = envSources(ctx);
+    expect(rain.outputs).toEqual([rainGain]);
+    expect(crickets.outputs).toEqual([cricketGain]);
+    for (const s of [rain, crickets]) {
+      expect(s.loop).toBe(true);
+      expect(s.buffer?.numberOfChannels).toBe(2);
+      expect(s.startCalls).toEqual([[0.3]]);
+    }
+
+    ss.dispose();
+    await flush();
+    for (const s of [rain, crickets]) {
+      expect(s.stopCalls).toBe(1);
+      expect(s.disconnectCount).toBeGreaterThanOrEqual(1);
+    }
+    expect(rainGain.disconnectCount).toBeGreaterThanOrEqual(1);
+    expect(cricketGain.disconnectCount).toBeGreaterThanOrEqual(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps rain and crickets at 0 and the beds at the spec 04 values with the default env', async () => {
+    const { ss, ctx } = await unlocked();
+    vi.advanceTimersByTime(0);
+    const { windGain, creekGain, birdGain } = graphHandles(ctx);
+    const { rainGain, cricketGain } = envGains(ctx);
+    const factor = creekControl(ON_CREEK).gainFactor;
+    expect(ss.getEnvironmentAudio()).toEqual(DEFAULT_ENV_AUDIO);
+    expect(currentTarget(windGain.gain)).toBe(BASE.wind);
+    expect(currentTarget(creekGain.gain)).toBe(BASE.creek * factor);
+    expect(currentTarget(birdGain.gain)).toBe(BASE.birds);
+    for (const g of [rainGain, cricketGain]) {
+      expect(g.gain.value).toBe(0);
+      expect(g.gain.log.filter((c) => c.args.length > 0 && c.op !== 'cancelAndHoldAtTime').every((c) => c.args[0] === 0)).toBe(true);
+    }
+    ss.dispose();
+  });
+
+  it('glides every layer with tau >= 1.0 s to the env-aware safe mix and moves both wind filter bases (11.5, 11.6)', async () => {
+    const { ss, ctx } = await unlocked();
+    vi.advanceTimersByTime(0);
+    const { master, windGain, creekGain, birdGain } = graphHandles(ctx);
+    const { rainGain, cricketGain } = envGains(ctx);
+    const lowpass = windGain.inputs[0] as FakeBiquad;
+    const bandpass = lowpass.inputs[0] as FakeBiquad;
+    expect(lowpass.type).toBe('lowpass');
+    expect(bandpass.type).toBe('bandpass');
+    expect(currentTarget(lowpass.frequency)).toBeCloseTo(485, 9);
+    const factor = creekControl(ON_CREEK).gainFactor;
+
+    ctx.currentTime = 5;
+    ss.setEnvironmentAudio(STORM);
+    expect(ss.getEnvironmentAudio()).toEqual(STORM);
+    const mix = computeSafeMix(DEFAULT_LEVELS, false, STORM);
+    expect(mix.rain).toBeGreaterThan(0);
+    expect(mix.crickets).toBeGreaterThan(0);
+    expect(ENV_TAU).toBeGreaterThanOrEqual(1.0);
+    expectGlide(windGain.gain, mix.wind, ENV_TAU);
+    expectGlide(creekGain.gain, mix.creek * factor, ENV_TAU);
+    expectGlide(birdGain.gain, mix.birds, ENV_TAU);
+    expectGlide(rainGain.gain, mix.rain, ENV_TAU);
+    expectGlide(cricketGain.gain, mix.crickets, ENV_TAU);
+    expect(currentTarget(master.gain)).toBe(mix.master);
+    const base = clampFrequency(windCutoffBase(windStrengthOfFactor(1.6)), SAMPLE_RATE);
+    expect(base).toBeCloseTo(582, 9);
+    expectGlide(bandpass.frequency, base, ENV_TAU);
+    expectGlide(lowpass.frequency, base, ENV_TAU);
+
+    // An unchanged push is ignored.
+    const logLen = () => [windGain, rainGain, cricketGain].reduce((n, g) => n + g.gain.log.length, 0) + lowpass.frequency.log.length;
+    const before = logLen();
+    ss.setEnvironmentAudio({ ...STORM });
+    expect(logLen()).toBe(before);
+
+    // Creek updates within 3 s of the env change keep ENV_AUDIO_TAU; later ones go back to RAMP_TAU.
+    ctx.currentTime = 6;
+    ss.update(0.016, ON_CREEK);
+    expectGlide(creekGain.gain, mix.creek * factor, ENV_TAU);
+    ctx.currentTime = 9;
+    ss.update(0.016, ON_CREEK);
+    expectGlide(creekGain.gain, mix.creek * factor, safeRampTau(RAMP_TAU));
+
+    // A lower wind factor moves both bases down.
+    ctx.currentTime = 12;
+    const calm: EnvAudio = { windFactor: 0.4, rain: 0, night: 0 };
+    ss.setEnvironmentAudio(calm);
+    const low = clampFrequency(windCutoffBase(windStrengthOfFactor(0.4)), SAMPLE_RATE);
+    expectGlide(bandpass.frequency, low, ENV_TAU);
+    expectGlide(lowpass.frequency, low, ENV_TAU);
+    expectGlide(rainGain.gain, 0, ENV_TAU);
+    expectGlide(cricketGain.gain, 0, ENV_TAU);
+    expect(stepJumps(ctx)).toEqual([]);
+    ss.dispose();
+  });
+
+  it('records an env pushed while locked and applies it at unlock (11.7)', async () => {
+    const experience = makeExperience();
+    const ss = createSoundscape({ audioContextCtor: Ctor, visibility: makeVisibility(false), experience, getPose: () => ON_CREEK, seed: 7 });
+    const env: EnvAudio = { windFactor: 0.4, rain: 0.7, night: 0.5 };
+    ss.setEnvironmentAudio(env);
+    ss.setBirdActivity('night');
+    expect(FakeAudioContext.instances).toHaveLength(0);
+    expect(ss.getEnvironmentAudio()).toEqual(env);
+    ss.unlock();
+    await flush();
+    const ctx = FakeAudioContext.instances[0]!;
+    vi.advanceTimersByTime(0);
+    const { windGain, creekGain, birdGain } = graphHandles(ctx);
+    const { rainGain, cricketGain } = envGains(ctx);
+    const mix = computeSafeMix(DEFAULT_LEVELS, false, env);
+    const factor = creekControl(ON_CREEK).gainFactor;
+    // Gains are built at the recorded env (set before start, so not a step).
+    expect(rainGain.gain.log[0]).toMatchObject({ op: 'value', args: [mix.rain] });
+    expect(rainGain.gain.log[0]!.seq).toBeLessThan(ctx.firstStartSeq);
+    expect(cricketGain.gain.log[0]).toMatchObject({ op: 'value', args: [mix.crickets] });
+    expect(currentTarget(windGain.gain)).toBe(mix.wind);
+    expect(currentTarget(creekGain.gain)).toBe(mix.creek * factor);
+    expect(currentTarget(birdGain.gain)).toBe(mix.birds);
+    expect(currentTarget(rainGain.gain)).toBe(mix.rain);
+    expect(currentTarget(cricketGain.gain)).toBe(mix.crickets);
+    // Both wind filter bases start at the recorded strength, set before the sources start.
+    const lowpass = windGain.inputs[0] as FakeBiquad;
+    const bandpass = lowpass.inputs[0] as FakeBiquad;
+    const base = clampFrequency(windCutoffBase(0), SAMPLE_RATE);
+    for (const f of [bandpass, lowpass]) {
+      const last = lastCall(f.frequency, 'value')!;
+      expect(last.args[0]).toBeCloseTo(base, 9);
+      expect(last.seq).toBeLessThan(ctx.firstStartSeq);
+      expect(f.frequency.log.some((c) => c.op === 'setTargetAtTime')).toBe(false);
+    }
+    expect(ss.getBirdActivity()).toBe('night');
+    expect(stepJumps(ctx)).toEqual([]);
+    ss.dispose();
+  });
+
+  it('ducks rain to 0.4x and crickets to 0.2x during still/swell and restores (11.8)', async () => {
+    const { ss, ctx, experience } = await unlocked();
+    vi.advanceTimersByTime(0);
+    const { rainGain, cricketGain } = envGains(ctx);
+    expect(MB_DUCK.rain).toBe(0.4);
+    expect(MB_DUCK.crickets).toBe(0.2);
+    ctx.currentTime = 1;
+    ss.setEnvironmentAudio(STORM);
+    const mix = computeSafeMix(DEFAULT_LEVELS, false, STORM);
+    const tau = safeRampTau(Math.max(MB_DUCK_TAU, ENV_AUDIO_TAU));
+
+    ctx.currentTime = 10;
+    experience.emit({ type: 'microbreak-phase', phase: 'still' });
+    expectGlide(rainGain.gain, mix.rain * 0.4, tau);
+    expectGlide(cricketGain.gain, mix.crickets * 0.2, tau);
+    // An env push during the duck glide keeps the long tau and the duck.
+    ctx.currentTime = 11;
+    const env2: EnvAudio = { ...STORM, rain: 0.5 };
+    ss.setEnvironmentAudio(env2);
+    const mix2 = computeSafeMix(DEFAULT_LEVELS, false, env2);
+    expectGlide(rainGain.gain, mix2.rain * 0.4, tau);
+    expectGlide(cricketGain.gain, mix2.crickets * 0.2, tau);
+
+    ctx.currentTime = 30;
+    experience.emit({ type: 'microbreak-complete' });
+    expectGlide(rainGain.gain, mix2.rain, tau);
+    expectGlide(cricketGain.gain, mix2.crickets, tau);
+    ss.dispose();
+  });
+
+  it('keeps the worst case of the applied targets <= 0.85 through levels, envs and ducks', async () => {
+    const { ss, ctx, experience } = await unlocked();
+    vi.advanceTimersByTime(0);
+    let worst = appliedWorstCase(ctx);
+    const check = () => {
+      const w = appliedWorstCase(ctx);
+      expect(w).toBeLessThanOrEqual(MASTER_CEILING);
+      worst = Math.max(worst, w);
+    };
+    check();
+    ss.setLayerLevel('wind', 1);
+    ss.setLayerLevel('creek', 1);
+    ss.setLayerLevel('birds', 1);
+    check();
+    const envs: EnvAudio[] = [];
+    for (const windFactor of [0.4, 1, 1.6]) {
+      for (const rain of [0, 0.3, 1]) {
+        for (const night of [0, 0.6, 1]) envs.push({ windFactor, rain, night });
+      }
+    }
+    let t = 1;
+    for (const env of envs) {
+      ctx.currentTime = t++;
+      ss.setEnvironmentAudio(env);
+      check();
+      experience.emit({ type: 'microbreak-phase', phase: 'still' });
+      check();
+      ctx.currentTime = t++;
+      ss.update(0.016, ON_CREEK);
+      check();
+      experience.emit({ type: 'microbreak-complete' });
+      check();
+    }
+    // Out-of-range input is sanitized, not trusted.
+    ss.setEnvironmentAudio({ windFactor: 99, rain: 5, night: Number.NaN });
+    expect(ss.getEnvironmentAudio()).toEqual({ windFactor: 1.6, rain: 1, night: 0 });
+    check();
+    expect(worst).toBeGreaterThan(0.8); // full levels reach close to the ceiling
     ss.dispose();
   });
 });

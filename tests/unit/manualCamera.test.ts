@@ -53,6 +53,7 @@ interface Harness {
   rig: AmbientRig;
   camera: PerspectiveCamera;
   canvas: HTMLCanvasElement;
+  renderer: WebGLRenderer;
 }
 
 const live: AmbientRig[] = [];
@@ -67,7 +68,7 @@ function makeRig(): Harness {
   live.push(rig);
   rig.setDriven(true);
   rig.update(DT, 0); // one auto frame, so the next input enters manual from a glide pose
-  return { rig, camera, canvas };
+  return { rig, camera, canvas, renderer };
 }
 
 function step(h: Harness, frames: number): void {
@@ -127,6 +128,30 @@ afterEach(() => {
   while (live.length > 0) live.pop()!.dispose();
   document.body.innerHTML = '';
   vi.restoreAllMocks();
+});
+
+// ---------- Rig_Exposure (spec 06 Requirement 5.5) ----------
+
+describe('rigExposure in manual mode', () => {
+  it('stays at the 0.72 baseline through walking, looking and the rejoin, and never writes the renderer', () => {
+    const h = makeRig();
+    const SENTINEL = 0.33; // never computed by the rig, so any renderer write would show
+    h.renderer.toneMappingExposure = SENTINEL;
+    keyOn(document, 'keydown', 'KeyW');
+    step(h, 20);
+    keyOn(document, 'keyup', 'KeyW');
+    drag(h, 40, 0);
+    h.rig.update(DT, 0);
+    expect(h.rig.getState().mode).toBe('manual');
+    let frames = 0;
+    while (h.rig.getState().mode !== 'auto' && frames < 3000) {
+      h.rig.update(DT, frames * DT);
+      frames++;
+      expect(h.rig.rigExposure).toBeCloseTo(0.72, 12);
+      expect(h.renderer.toneMappingExposure).toBe(SENTINEL);
+    }
+    expect(h.rig.getState().mode).toBe('auto');
+  });
 });
 
 // ---------- keyboard (Requirement 9.3) ----------

@@ -23,6 +23,13 @@
 //      with planned `day` Bird_Events (planBirdEvents + scheduleBirdEvent) scheduled back to
 //      back. Each render must have peak <= 0.85 + 0.02 = 0.87, no NaN/Infinity, and every soloed
 //      layer (the bird solo included) must be non-silent.
+//      Spec 06 (Requirement 17.7) adds three renders at the worst-case environment (rain 1,
+//      night 1, wind strength 1, all sliders 1): the full mix and solos of the rain and cricket
+//      layers, with the same peak, NaN/Infinity and non-silent-solo checks. As in the live
+//      soundscape, their graphs are built without the environment loops, started, and the rain
+//      and cricket buffers are attached from a setTimeout(0) task; rendering starts only after
+//      that task ran and both sources exist. The wind filter bases are set to
+//      windCutoffBase(1), as the live applyWindFilterBase does before the sources start.
 //   4. Bird spectral check (spec 04b, Requirement 8.2), in Node on a mono downmix of the bird
 //      solo: 1024-point Hann FFT frames, hop 512; enough voiced frames, a wide p10-p90 spread
 //      of the dominant frequency, and enough adjacent voiced frames whose dominant bin moves.
@@ -61,6 +68,11 @@ const RENDER_SEED = 0x5eed_04;
 const BIRD_ACTIVITY = 'day';
 /** Planning horizon for the offline renders, in seconds (only the first few events are used). */
 const BIRD_PLAN_HORIZON_S = 600;
+/**
+ * Spec 06 worst-case environment (Requirement 17.7): rain 1, night 1, wind strength 1, all
+ * sliders 1. The bird events stay `day` (the densest plan), a louder case than the live night plan.
+ */
+const WORST_ENV = { rain: 1, night: 1, windStrength: 1 };
 
 const ALLOWED_NOTE = /GPU stall due to ReadPixels/;
 const VIEWPORT = { width: 960, height: 540 };
@@ -75,8 +87,8 @@ const failures = [];
 const VIRTUAL_ENTRY = '\0verify-audio-entry';
 async function bundleSoundscape() {
   const entrySource = [
-    `export { createSoundscape, buildAudioGraph, createLoopBuffers, scheduleBirdEvent } from ${JSON.stringify(SOUNDSCAPE_TS)};`,
-    `export { computeSafeMix } from ${JSON.stringify(AUDIO_MATH_TS)};`,
+    `export { createSoundscape, buildAudioGraph, createLoopBuffers, createEnvironmentBuffers, scheduleBirdEvent } from ${JSON.stringify(SOUNDSCAPE_TS)};`,
+    `export { computeSafeMix, windLevelFactor, windCutoffBase, clampFrequency } from ${JSON.stringify(AUDIO_MATH_TS)};`,
     `export { planBirdEvents, BIRD_EVENT_GAP_S } from ${JSON.stringify(BIRD_SONG_TS)};`,
   ].join('\n');
   const result = await build({
@@ -441,20 +453,48 @@ async function checkModule(browser, url, bundleCode) {
 
   // 13.4: offline renders of the shared graph builder.
   const renders = await page.evaluate(
-    async ({ seconds, sampleRate, seed, activity, horizon }) => {
+    async ({ seconds, sampleRate, seed, activity, horizon, worstEnv }) => {
       const A = window.__lnAudio;
-      const full = A.computeSafeMix({ wind: 1, creek: 1, birds: 1 }, false);
+      const sliders = { wind: 1, creek: 1, birds: 1 };
+      const full = A.computeSafeMix(sliders, false);
+      const env = A.computeSafeMix(sliders, false, {
+        windFactor: A.windLevelFactor(worstEnv.windStrength),
+        rain: worstEnv.rain,
+        night: worstEnv.night,
+      });
+      const silent = { master: env.master, wind: 0, creek: 0, birds: 0, rain: 0, crickets: 0 };
       const cases = [
         { name: 'full-mix', mix: full, birds: true },
         { name: 'solo-wind', mix: { master: full.master, wind: full.wind, creek: 0, birds: 0 }, birds: false },
         { name: 'solo-creek', mix: { master: full.master, wind: 0, creek: full.creek, birds: 0 }, birds: false },
         { name: 'solo-birds', mix: { master: full.master, wind: 0, creek: 0, birds: full.birds }, birds: true },
+        // Spec 06 worst-case environment (Requirement 17.7).
+        { name: 'env-full-mix', mix: env, birds: true, env: true },
+        { name: 'solo-rain', mix: { ...silent, rain: env.rain }, birds: false, env: true },
+        { name: 'solo-crickets', mix: { ...silent, crickets: env.crickets }, birds: false, env: true },
       ];
       const out = [];
       for (const c of cases) {
         const ctx = new OfflineAudioContext(2, Math.round(seconds * sampleRate), sampleRate);
-        const graph = A.buildAudioGraph(ctx, A.createLoopBuffers(ctx, seed), { mix: c.mix });
-        graph.start(0);
+        let graph;
+        let envAttached = null;
+        if (c.env) {
+          // Live path: graph without the environment loops, wind filter bases for the env's
+          // wind strength, start, then attach the rain and cricket loops one task later and
+          // wait for that task before rendering.
+          graph = A.buildAudioGraph(ctx, A.createLoopBuffers(ctx, seed, { environment: false }), { mix: c.mix });
+          const base = A.clampFrequency(A.windCutoffBase(worstEnv.windStrength), sampleRate);
+          graph.wind.bandpass.frequency.value = base;
+          graph.wind.lowpass.frequency.value = base;
+          graph.start(0);
+          envAttached = await new Promise((resolve) => {
+            setTimeout(() => resolve(graph.attachEnvironmentBuffers(A.createEnvironmentBuffers(ctx, seed))), 0);
+          });
+          envAttached = envAttached && graph.rain.source !== null && graph.crickets.source !== null;
+        } else {
+          graph = A.buildAudioGraph(ctx, A.createLoopBuffers(ctx, seed), { mix: c.mix });
+          graph.start(0);
+        }
         let events = 0;
         let songs = 0;
         if (c.birds) {
@@ -504,6 +544,8 @@ async function checkModule(browser, url, bundleCode) {
           name: c.name,
           mono,
           solo: c.name.startsWith('solo-'),
+          envAttached,
+          gains: c.env ? { rain: c.mix.rain, crickets: c.mix.crickets, wind: c.mix.wind, birds: c.mix.birds } : null,
           events,
           songs,
           duration: buf.duration,
@@ -522,6 +564,7 @@ async function checkModule(browser, url, bundleCode) {
       seed: RENDER_SEED,
       activity: BIRD_ACTIVITY,
       horizon: BIRD_PLAN_HORIZON_S,
+      worstEnv: WORST_ENV,
     },
   );
   const peakLimit = MASTER_CEILING + PEAK_MARGIN;
@@ -531,8 +574,14 @@ async function checkModule(browser, url, bundleCode) {
     console.log(
       `[offline/${r.name}] ${r.duration.toFixed(2)} s @ ${r.sampleRate} Hz peak=${fmt(r.peak)} (${peakDb.toFixed(1)} dBFS) ` +
         `rms=${fmt(r.rms)} (${rmsDb.toFixed(1)} dBFS) NaN/Inf=${r.nonFinite}` +
-        (r.events > 0 ? ` birdEvents=${r.events} birdSongs=${r.songs}` : ''),
+        (r.events > 0 ? ` birdEvents=${r.events} birdSongs=${r.songs}` : '') +
+        (r.gains
+          ? ` env(rain=${WORST_ENV.rain} night=${WORST_ENV.night} wind=${WORST_ENV.windStrength}) ` +
+            `gains rain=${fmt(r.gains.rain)} crickets=${fmt(r.gains.crickets)} wind=${fmt(r.gains.wind)} birds=${fmt(r.gains.birds)} ` +
+            `envAttached=${r.envAttached}`
+          : ''),
     );
+    if (r.envAttached === false) failures.push(`offline/${r.name}: rain and cricket loops were not attached before rendering`);
     if (!(r.duration >= 3)) failures.push(`offline/${r.name}: rendered only ${r.duration} s`);
     if (r.nonFinite !== 0) failures.push(`offline/${r.name}: ${r.nonFinite} non-finite samples`);
     if (!(r.peak <= peakLimit)) failures.push(`offline/${r.name}: peak ${r.peak} exceeds ${peakLimit}`);

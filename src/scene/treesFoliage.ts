@@ -31,6 +31,7 @@ import {
   type TreeSpec,
 } from '../math/floraPlacement';
 import { mulberry32 } from '../math/prng';
+import { WET_ROUGHNESS, wetAlbedo, wetLook } from '../math/environmentLook';
 import { injectWind, windCacheKey, type WindOptions } from './wind';
 import { once, type ProceduralTextures, type ResolvedQuality, type TreesHandle, type WindHandle } from './types';
 
@@ -439,6 +440,8 @@ export function buildTreesFoliage(
   const canopy = buildCanopy(trees, tex, wind, q);
   const treeline = buildTreeline();
   scene.add(trunks.mesh, canopy.mesh, treeline.mesh);
+  /** Dry bark albedo (BARK_TINT in linear working space), scaled by the wet factor. */
+  const barkBase = trunks.material.color.clone();
 
   const dispose = once(() => {
     scene.remove(trunks.mesh, canopy.mesh, treeline.mesh);
@@ -463,6 +466,17 @@ export function buildTreesFoliage(
     setQuality(next: ResolvedQuality): void {
       canopy.mesh.count = COUNTS.canopy[next];
       canopy.uLeafScale.value = LEAF_SCALE[next];
+    },
+    setWetness(w: number): void {
+      const bark = WET_ROUGHNESS.bark;
+      trunks.material.roughness = wetLook(w, BARK_ROUGHNESS, bark.delta, bark.floor);
+      trunks.material.color.copy(barkBase).multiplyScalar(wetAlbedo(w));
+    },
+    setTreelineTint(rgb: readonly [number, number, number]): void {
+      const r = rgb[0], g = rgb[1], b = rgb[2];
+      if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return;
+      // Linear working-space multiplier on the fog-premixed instance colors.
+      treeline.material.color.setRGB(r, g, b);
     },
     dispose,
   };

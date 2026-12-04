@@ -4,6 +4,7 @@ import { Euler, PerspectiveCamera, type WebGLRenderer } from 'three';
 import { createAmbientRig } from '../../src/camera/ambientRig';
 import { WINDOW_VIEW } from '../../src/math/cameraMath';
 import { MANUAL_IDLE_S, manualEyeY } from '../../src/math/manualCamera';
+import { MB_SWELL_PEAK, swellExposure } from '../../src/math/microBreak';
 import { FADE_DARK_EXPOSURE, VIEW_RATE_MAX } from '../../src/math/rigMath';
 import type { AmbientRig, CameraMode, ExperienceEvent } from '../../src/scene/types';
 
@@ -295,7 +296,7 @@ describe('reduced motion', () => {
       expect(wrap(yaw - WINDOW_VIEW.yaw)).toBeCloseTo(0, 6);
       expect(pitch).toBeCloseTo(WINDOW_VIEW.pitch, 6);
       expect(Math.abs(roll)).toBeLessThan(1e-12);
-      expect(h.renderer.toneMappingExposure).toBeCloseTo(EXPOSURE_BASELINE, 9);
+      expect(h.rig.rigExposure).toBeCloseTo(EXPOSURE_BASELINE, 9);
     };
     check(); // warm-up pose, before any update
     expect(h.rig.getState().reduced).toBe(true);
@@ -371,12 +372,14 @@ describe('Driven_Mode', () => {
     const stateBefore = h.rig.getState();
     h.camera.position.set(1, 2, 3);
     h.camera.quaternion.set(0, 0.6, 0, 0.8);
+    const rigExposureBefore = h.rig.rigExposure;
     h.renderer.toneMappingExposure = 0.5;
     pointerMove(100, 100, 'mouse');
     step(h, 40);
     expect(h.camera.position.toArray()).toEqual([1, 2, 3]);
     expect(h.camera.quaternion.toArray()).toEqual([0, 0.6, 0, 0.8]);
-    expect(h.renderer.toneMappingExposure).toBe(0.5);
+    expect(h.rig.rigExposure).toBe(rigExposureBefore);
+    expect(h.renderer.toneMappingExposure).toBe(0.5); // untouched
     expect(h.rig.getState()).toEqual(stateBefore);
   });
 });
@@ -653,7 +656,7 @@ describe('reduced-motion mode machine (Requirements 8.8, 8.10)', () => {
 
     let minExposure = Infinity;
     const toAuto = stepUntil(h, () => h.rig.getState().mode === 'auto', 2000, () => {
-      minExposure = Math.min(minExposure, h.renderer.toneMappingExposure);
+      minExposure = Math.min(minExposure, h.rig.rigExposure);
     });
     expect(toAuto).toBeGreaterThan(0);
     expect(log.modes).toEqual(['manual', 'returning', 'auto']);
@@ -684,7 +687,7 @@ describe('reduced-motion mode machine (Requirements 8.8, 8.10)', () => {
     let cutFrame = -1;
     for (let i = 0; i < 60 && cutFrame < 0; i++) {
       h.rig.update(DT, 0);
-      exposures.push(h.renderer.toneMappingExposure);
+      exposures.push(h.rig.rigExposure);
       if (h.rig.getState().mode === 'auto') cutFrame = i;
       else expect(h.camera.position.distanceTo(manualPos)).toBeLessThan(1e-12);
     }
@@ -698,6 +701,68 @@ describe('reduced-motion mode machine (Requirements 8.8, 8.10)', () => {
     step(h, 40);
     expect(h.rig.getState().mode).toBe('auto');
     expectWindowView(h);
-    expect(h.renderer.toneMappingExposure).toBeCloseTo(EXPOSURE_BASELINE, 9);
+    expect(h.rig.rigExposure).toBeCloseTo(EXPOSURE_BASELINE, 9);
+  });
+});
+
+// ---------- Rig_Exposure ownership (spec 06 Requirement 5.5) ----------
+
+describe('rigExposure (spec 06 Requirement 5.5)', () => {
+  /** A value the rig never computes, so any renderer write would show. */
+  const SENTINEL = 0.33;
+
+  it('follows the micro-break swell without writing renderer.toneMappingExposure', () => {
+    const h = makeRig();
+    h.renderer.toneMappingExposure = SENTINEL;
+    expect(h.rig.rigExposure).toBeCloseTo(EXPOSURE_BASELINE, 12); // boot pose
+    h.rig.setDriven(true);
+    step(h, 20);
+    h.rig.startMicroBreak();
+    let peak = 0;
+    let frames = 0;
+    while (h.rig.getState().microBreak.active || frames === 0) {
+      h.rig.update(DT, frames * DT);
+      frames++;
+      const s = h.rig.getState();
+      expect(h.renderer.toneMappingExposure).toBe(SENTINEL);
+      expect(h.rig.rigExposure).toBe(s.exposure);
+      if (s.microBreak.active) {
+        expect(h.rig.rigExposure).toBeCloseTo(swellExposure(s.microBreak.elapsed), 6);
+      }
+      peak = Math.max(peak, h.rig.rigExposure);
+      expect(frames).toBeLessThan(2000);
+    }
+    expect(peak).toBeCloseTo(MB_SWELL_PEAK, 9);
+    expect(h.rig.rigExposure).toBeCloseTo(EXPOSURE_BASELINE, 9);
+    expect(h.renderer.toneMappingExposure).toBe(SENTINEL);
+  });
+
+  it('follows the Fade_Cut without writing renderer.toneMappingExposure', () => {
+    stubMatchMedia(true);
+    const h = makeRig();
+    h.renderer.toneMappingExposure = SENTINEL;
+    h.rig.setDriven(true);
+    step(h, 5);
+    for (let i = 0; i < 20; i++) {
+      mouseDrag(h, 25, 0);
+      h.rig.update(DT, 0);
+    }
+    step(h, IDLE_FRAMES + 2);
+    expect(h.rig.getState().mode).toBe('returning');
+
+    const exposures: number[] = [];
+    for (let i = 0; i < 120; i++) {
+      h.rig.update(DT, i * DT);
+      expect(h.renderer.toneMappingExposure).toBe(SENTINEL);
+      exposures.push(h.rig.rigExposure);
+    }
+    const darkAt = exposures.indexOf(FADE_DARK_EXPOSURE);
+    expect(darkAt).toBeGreaterThan(0); // fades down to dark, then cuts
+    for (let i = 1; i <= darkAt; i++) expect(exposures[i]!).toBeLessThanOrEqual(exposures[i - 1]! + 1e-12);
+    for (let i = darkAt + 1; i < exposures.length; i++) {
+      expect(exposures[i]!).toBeGreaterThanOrEqual(exposures[i - 1]! - 1e-12); // fades back up
+    }
+    expect(exposures[exposures.length - 1]).toBeCloseTo(EXPOSURE_BASELINE, 9);
+    expect(h.rig.getState().mode).toBe('auto');
   });
 });

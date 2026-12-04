@@ -1,6 +1,8 @@
 /**
  * Ambient rig: owns the rig state, reads pointer, keyboard and touch input and the reduced-motion
- * preference, writes the camera pose and the renderer exposure, and implements the Experience_API.
+ * preference, writes the camera pose, computes the Rig_Exposure (`rigExposure`: baseline 0.72,
+ * micro-break swell, cancel ease, Fade_Cut) and implements the Experience_API. It never writes
+ * `renderer.toneMappingExposure`; the Orchestrator does (spec 06 Requirement 5.5).
  * All path, speed, view, timeline and manual kinematics math lives in the pure `src/math/` modules.
  *
  * Camera modes (spec 05):
@@ -179,7 +181,8 @@ export function createAmbientRig(
     camera.position.set(px, py, pz);
     euler.set(pitch, yaw, 0, 'YXZ'); // roll is literally 0
     camera.quaternion.setFromEuler(euler);
-    renderer.toneMappingExposure = exposure;
+    // Spec 06 Requirement 5.5: the exposure is only recorded (`rigExposure`); the Orchestrator
+    // composes it with the environment exposure and writes `renderer.toneMappingExposure`.
     pose = { x: px, y: py, z: pz, yaw, pitch, exposure };
   }
 
@@ -596,6 +599,10 @@ export function createAmbientRig(
   return {
     ...api,
     api,
+    /** The exposure of the last written pose (the boot pose before the first driven frame). */
+    get rigExposure(): number {
+      return pose.exposure;
+    },
     setDriven(d: boolean): void {
       driven = d;
       if (!d) clearManualInput(); // input is ignored entirely while not driven

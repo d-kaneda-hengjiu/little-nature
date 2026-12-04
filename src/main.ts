@@ -3,17 +3,22 @@ import { createSoundscape, type SoundscapeApi } from './audio/soundscape';
 import { createAmbientRig } from './camera/ambientRig';
 import type { CameraPose } from './math/audioMath';
 import { CORRIDOR_BOOT } from './math/cameraCorridor';
+import { isMood, localClockHours, parseEnvironmentQuery } from './math/environment';
+import { composeExposure } from './math/environmentLook';
 import { buildAmbientFauna } from './scene/ambientFauna';
 import { buildCreekWater } from './scene/creekWater';
+import { createEnvironment } from './scene/environment';
 import { buildInstancedGrass } from './scene/instancedGrass';
 import { createProceduralTextures } from './scene/proceduralTextures';
 import { createRenderer, MAX_PIXEL_RATIO, resolveQuality } from './scene/renderer';
 import { buildSkyLighting } from './scene/skyLighting';
 import { buildTerrain } from './scene/terrainMesh';
 import { buildTreesFoliage } from './scene/treesFoliage';
+import { createWeatherFx } from './scene/weatherFx';
 import {
   once,
   type AppContract,
+  type EnvironmentApi,
   type ExperienceApi,
   type FaunaHandle,
   type GrassHandle,
@@ -56,6 +61,33 @@ export let experience: ExperienceApi | null = null;
  * entry module.
  */
 export let soundscape: SoundscapeApi | null = null;
+
+/**
+ * Environment_API (spec 06: time of day, weather, wind), set once boot() has created the
+ * environment (null before that, or when WebGL 2 is unavailable). Deliberately not on
+ * `window.__app` (only the thin `setMood` is); spec 07 receives it from boot() by injection.
+ */
+export let environment: EnvironmentApi | null = null;
+
+/** The wall clock is read at most once per this many milliseconds (real-clock auto mode). */
+const CLOCK_READ_INTERVAL_MS = 1000;
+
+/**
+ * Local wall-clock hours, re-read at most once per second. Between reads the cached value is
+ * returned; the hours channel glides toward it, so a 1 s step of 1/3600 h is invisible.
+ */
+function createClockHours(): () => number {
+  let readAt = Number.NEGATIVE_INFINITY;
+  let hours = Number.NaN;
+  return () => {
+    const now = Date.now();
+    if (now - readAt >= CLOCK_READ_INTERVAL_MS || now < readAt) {
+      readAt = now;
+      hours = localClockHours(now, new Date(now).getTimezoneOffset());
+    }
+    return hours;
+  };
+}
 
 /** User gestures that may unlock Web Audio under browser autoplay policies. */
 const UNLOCK_EVENTS = ['pointerdown', 'keydown', 'touchend'] as const;
@@ -152,15 +184,16 @@ function boot(): void {
   let settleSeconds = 0; // loop time since the last (re)start, capped at DOWNGRADE_SETTLE_S
 
   const sky = buildSkyLighting(scene, renderer, quality);
-  buildTerrain(scene);
+  const terrain = buildTerrain(scene);
   const water = buildCreekWater(scene, quality, renderer); // also sets the transmission scale
   const flora = buildFlora(scene, quality);
+  const weatherFx = createWeatherFx(scene, quality); // rain streaks, hidden while dry
 
   function applyQuality(next: ResolvedQuality): void {
     if (next === quality) return;
     quality = next;
     water.setQuality(next);
-    sky.resize(next);
+    env.setQuality(next); // sky (shadow map, stars) and the rain draw range
     if (flora) {
       flora.trees.setQuality(next);
       flora.grass.setQuality(next);
@@ -173,13 +206,17 @@ function boot(): void {
    * the ambient rig calls it for prefers-reduced-motion. A no-op when flora is disabled.
    */
   function setMotionScale(s: number, immediate = false): void {
+    // The rain fall speed follows directly (the rig may call this from its constructor, before
+    // the environment exists; the environment's own setMotionScale only forwards to weatherFx).
+    weatherFx.setMotionScale(s);
     if (!flora) return;
     flora.wind.setMotionScale(s, immediate);
     flora.fauna.setMotionScale(s, immediate);
   }
 
-  // The rig writes the boot pose (or the Window_View under reduced motion) and the exposure at
-  // construction, so the warm-up frame below already renders the first glide pose.
+  // The rig writes the boot pose (or the Window_View under reduced motion) at construction and
+  // records its Rig_Exposure; main composes it with the environment exposure (below), so the
+  // warm-up frame already renders the first glide pose at the right exposure.
   const rig = createAmbientRig(camera, renderer, { setMotionScale });
   experience = rig.api;
 
@@ -197,7 +234,30 @@ function boot(): void {
   const sound = createSoundscape({ experience: rig.api, getPose });
   soundscape = sound;
 
-  // TODO(spec 06): replace these temporary one-shot gesture listeners with the HUD audio hint,
+  // Environment (spec 06). Only the handles that exist are passed (flora may be disabled). The URL
+  // query (?time=&weather=&wind=&auto=&mood=) is the initial state at rest; the parser is total.
+  let search = '';
+  try {
+    search = window.location.search;
+  } catch {
+    // keep the default environment
+  }
+  const env = createEnvironment({
+    sky,
+    water,
+    terrain,
+    weatherFx,
+    ...(flora ? { wind: flora.wind, trees: flora.trees, fauna: flora.fauna } : {}),
+    soundscape: sound,
+    clockHours: createClockHours(),
+    initial: parseEnvironmentQuery(search),
+  });
+  environment = env.api;
+  /** Last environment exposure written to the renderer (see stepFrame). */
+  let writtenEnvExposure = env.exposure;
+  renderer.toneMappingExposure = composeExposure(env.exposure, rig.rigExposure);
+
+  // TODO(spec 07): replace these temporary one-shot gesture listeners with the HUD audio hint,
   // which calls soundscape.unlock() itself. They listen on window in the capture phase and never
   // stop propagation, so the gesture that unlocks audio (e.g. a WASD press or a canvas drag) still
   // reaches the rig's manual-camera input.
@@ -214,6 +274,9 @@ function boot(): void {
 
   const disposeAll = once(() => {
     removeUnlockListeners();
+    env.dispose(); // before the handles it writes; also disposes the rain streaks
+    weatherFx.dispose(); // idempotent
+    environment = null;
     sound.dispose(); // before the rig, so the Experience subscription is released first
     rig.dispose();
     if (flora) {
@@ -278,7 +341,16 @@ function boot(): void {
     if (dt > 0) fpsEma += (1 / dt - fpsEma) * FPS_EMA_ALPHA;
     trackAutoDowngrade(dt);
     const tSec = timeMs / 1000;
-    rig.update(dt, tSec); // writes camera and exposure only while driven (user loop on)
+    rig.update(dt, tSec); // writes the camera and updates rigExposure only while driven (user loop on)
+    env.update(dt, tSec, camera); // advances the environment and applies its look
+    // Composed exposure, after the rig and the environment. While driven (the rig mirrors
+    // `userWantsLoop` via setDriven) it is written every frame. After stopLoop() it is written only
+    // when the environment exposure changed, so an exposure set by a script for a manual pose
+    // survives stepFrame() as before, while a scripted environment transition still shows.
+    if (userWantsLoop || env.exposure !== writtenEnvExposure) {
+      writtenEnvExposure = env.exposure;
+      renderer.toneMappingExposure = composeExposure(env.exposure, rig.rigExposure);
+    }
     sound.update(dt, getPose()); // creek proximity and pan; a no-op while locked or dt is 0
     water.update(tSec);
     if (flora) {
@@ -362,7 +434,11 @@ function boot(): void {
         quality,
         pixelRatio: renderer.getPixelRatio(),
         frame,
+        envBakes: env.bakes,
       };
+    },
+    setMood(mood: string): void {
+      if (isMood(mood)) env.applyMood(mood); // any other value is ignored
     },
   };
 

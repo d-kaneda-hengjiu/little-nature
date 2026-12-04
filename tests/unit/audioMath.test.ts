@@ -17,8 +17,23 @@ import {
   WIND_BUDGET,
   WIND_CUTOFF_MAX,
   WIND_CUTOFF_MIN,
+  CREEK_PEAK,
+  CRICKET_LEVEL,
+  CRICKET_PEAK,
+  CRICKET_SHARE_MAX,
+  DEFAULT_ENV_AUDIO,
+  RAIN_BIRD_DUCK,
+  RAIN_CRICKET_DUCK,
+  RAIN_LEVEL,
+  RAIN_PEAK,
+  RAIN_SHARE_MAX,
+  WIND_PEAK,
   clampFrequency,
+  computeSafeMix,
   windCutoff,
+  windCutoffBase,
+  windLevelFactor,
+  worstCaseAmplitude,
 } from '../../src/math/audioMath';
 
 const SOURCE = readFileSync(
@@ -70,6 +85,73 @@ describe('mix constants (Requirements 3.3, 6.2)', () => {
 
   it('DEFAULT_LEVELS are wind 0.35, creek 0.22, birds 0.18', () => {
     expect(DEFAULT_LEVELS).toEqual({ wind: 0.35, creek: 0.22, birds: 0.18 });
+  });
+});
+
+describe('environment safe mix (spec 06 Requirements 11.3, 13.1-13.7)', () => {
+  const FULL = { wind: 1, creek: 1, birds: 1 };
+
+  it('pins the environment constants', () => {
+    expect([RAIN_PEAK, CRICKET_PEAK]).toEqual([1, 1]);
+    expect([RAIN_SHARE_MAX, CRICKET_SHARE_MAX]).toEqual([0.5, 0.6]);
+    expect([RAIN_LEVEL, CRICKET_LEVEL]).toEqual([0.5, 0.6]);
+    expect([RAIN_BIRD_DUCK, RAIN_CRICKET_DUCK]).toEqual([0.6, 0.8]);
+    expect(DEFAULT_ENV_AUDIO).toEqual({ windFactor: 1, rain: 0, night: 0 });
+  });
+
+  it('windLevelFactor is 0.4 + 1.2 s, exactly 1 at the default strength', () => {
+    expect(windLevelFactor(0)).toBe(0.4);
+    expect(windLevelFactor(0.5)).toBe(1);
+    expect(windLevelFactor(1)).toBeCloseTo(1.6, 12);
+    expect(windLevelFactor(-3)).toBe(0.4);
+    expect(windLevelFactor(7)).toBeCloseTo(1.6, 12);
+    expect(windLevelFactor(Number.NaN)).toBe(1);
+  });
+
+  it('windCutoffBase is 485 * (0.8 + 0.4 s): [388, 582] Hz, 485 Hz at the default', () => {
+    expect(windCutoffBase(0)).toBeCloseTo(388, 9);
+    expect(windCutoffBase(0.5)).toBeCloseTo(485, 9);
+    expect(windCutoffBase(1)).toBeCloseTo(582, 9);
+    expect(windCutoffBase(Number.POSITIVE_INFINITY)).toBeCloseTo(485, 9);
+  });
+
+  it('the default environment matches the two-argument call exactly', () => {
+    const a = computeSafeMix(DEFAULT_LEVELS, false);
+    const b = computeSafeMix(DEFAULT_LEVELS, false, DEFAULT_ENV_AUDIO);
+    expect(b).toEqual(a);
+    expect(a.wind).toBe((0.35 * WIND_BUDGET) / WIND_PEAK);
+    expect(a.creek).toBe((0.22 * CREEK_BUDGET) / CREEK_PEAK);
+    expect(a.birds).toBe((0.18 * BIRD_BUDGET) / BIRD_PEAK);
+    expect(a.rain).toBe(0);
+    expect(a.crickets).toBe(0);
+  });
+
+  it('full rain and night reallocate the budgets and keep the worst case at the ceiling', () => {
+    const mix = computeSafeMix(FULL, false, { windFactor: 1.6, rain: 1, night: 1 });
+    expect(mix.wind * WIND_PEAK).toBeCloseTo(WIND_BUDGET * 0.5, 12);
+    expect(mix.creek * CREEK_PEAK).toBeCloseTo(CREEK_BUDGET * 0.5, 12);
+    expect(mix.rain * RAIN_PEAK).toBeCloseTo(0.5 * 0.5 * (WIND_BUDGET + CREEK_BUDGET), 12);
+    expect(mix.birds * BIRD_PEAK).toBeCloseTo(0.4 * BIRD_BUDGET * 0.4, 12);
+    expect(mix.crickets * CRICKET_PEAK).toBeCloseTo(0.6 * 0.2 * 0.6 * BIRD_BUDGET, 12);
+    expect(worstCaseAmplitude(mix)).toBeLessThanOrEqual(MASTER_CEILING);
+  });
+
+  it('caps the effective wind level at 1', () => {
+    const mix = computeSafeMix({ wind: 0.8, creek: 0, birds: 0 }, false, { windFactor: 1.6, rain: 0, night: 0 });
+    expect(mix.wind).toBe(WIND_BUDGET / WIND_PEAK);
+  });
+
+  it('treats non-finite environment fields as the default', () => {
+    const base = computeSafeMix(DEFAULT_LEVELS, false);
+    expect(
+      computeSafeMix(DEFAULT_LEVELS, false, { windFactor: Number.NaN, rain: Number.POSITIVE_INFINITY, night: Number.NaN }),
+    ).toEqual(base);
+  });
+
+  it('muted returns all six gains at 0', () => {
+    expect(computeSafeMix(FULL, true, { windFactor: 1.6, rain: 1, night: 1 })).toEqual({
+      master: 0, wind: 0, creek: 0, birds: 0, rain: 0, crickets: 0,
+    });
   });
 });
 

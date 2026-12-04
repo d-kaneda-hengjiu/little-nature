@@ -3,7 +3,7 @@ import fc from 'fast-check';
 import {
   MAX_DT,
   MOTION_SCALE_RATE,
-  WIND_MAX,
+  WIND_BASE_MAX,
   advanceMotionClock,
   createMotionClock,
   setMotionTarget,
@@ -119,7 +119,7 @@ describe('Feature: 02-procedural-flora-fauna, Property 11: Motion clock advances
 
 describe('Feature: 02-procedural-flora-fauna, Property 12: Wind is bounded', () => {
   // **Validates: Requirements 9.5**
-  it('windAt is finite with magnitude at most WIND_MAX', () => {
+  it('windAt is finite with magnitude at most WIND_BASE_MAX', () => {
     const coord = fc.double({ min: -150, max: 150, noNaN: true });
     const t = fc.double({ min: -1e5, max: 1e5, noNaN: true });
     fc.assert(
@@ -127,7 +127,7 @@ describe('Feature: 02-procedural-flora-fauna, Property 12: Wind is bounded', () 
         const [wx, wz] = windAt(x, z, tt);
         expect(Number.isFinite(wx)).toBe(true);
         expect(Number.isFinite(wz)).toBe(true);
-        expect(Math.hypot(wx, wz)).toBeLessThanOrEqual(WIND_MAX + EPS);
+        expect(Math.hypot(wx, wz)).toBeLessThanOrEqual(WIND_BASE_MAX + EPS);
       }),
       { numRuns: RUNS },
     );

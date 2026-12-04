@@ -12,6 +12,7 @@ import {
   smoothstep,
   terrainH,
 } from '../math/terrainHeight';
+import { WET_ROUGHNESS, wetAlbedo, wetLook } from '../math/environmentLook';
 import { once, type TerrainHandle } from './types';
 
 /** Plane subdivisions per side: 181 x 181 = 32,761 vertices, 64,800 triangles. */
@@ -71,8 +72,15 @@ export function buildTerrain(scene: Scene): TerrainHandle {
   mesh.castShadow = false;
   scene.add(mesh);
 
+  const wet = WET_ROUGHNESS.terrain;
   return {
     mesh,
+    setWetness(w: number): void {
+      // Vertex colors stay untouched: the white material color is the albedo multiplier.
+      mat.roughness = wetLook(w, wet.base, wet.delta, wet.floor);
+      const a = wetAlbedo(w);
+      mat.color.setRGB(a, a, a);
+    },
     dispose: once(() => {
       scene.remove(mesh);
       geo.dispose();

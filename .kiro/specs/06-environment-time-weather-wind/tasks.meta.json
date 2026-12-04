@@ -1,0 +1,601 @@
+{
+  "pbtResults": {
+    "1.4 Write `tests/pbt/environmentLook.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796373351736
+    },
+    "1.3 Write `tests/pbt/environmentModel.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796373724421
+    },
+    "6. Write `tests/pbt/windStrength.pbt.test.ts`, `tests/pbt/faunaWind.pbt.test.ts`, `tests/pbt/audioEnvironment.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796373500541
+    }
+  },
+  "executionHistory": {
+    "1.1 Create `src/math/environment.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129408
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372152638
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372737560
+      }
+    ],
+    "1.2 Create `src/math/environmentLook.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129443
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372748729
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373186202
+      }
+    ],
+    "1.3 Write `tests/pbt/environmentModel.pbt.test.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129475
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373195508
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373750409
+      }
+    ],
+    "1.4 Write `tests/pbt/environmentLook.pbt.test.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129508
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373196523
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373532704
+      }
+    ],
+    "1.5 Write `tests/unit/environmentLook.test.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129533
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373197991
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373534234
+      }
+    ],
+    "2. Wind strength math in `src/math/motion.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129559
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372152762
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372738054
+      }
+    ],
+    "3. Fauna wind math in `src/math/faunaMotion.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129584
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372152829
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372739600
+      }
+    ],
+    "4. Extend `src/math/audioMath.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129610
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372153784
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372740636
+      }
+    ],
+    "5. Create `src/math/weatherAudio.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129641
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372749618
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373186949
+      }
+    ],
+    "6. Write `tests/pbt/windStrength.pbt.test.ts`, `tests/pbt/faunaWind.pbt.test.ts`, `tests/pbt/audioEnvironment.pbt.test.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129684
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373198993
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373532038
+      }
+    ],
+    "7. Checkpoint - pure math": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129715
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373759378
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796374540459
+      }
+    ],
+    "8.1 Stop the rig writing `renderer.toneMappingExposure`; add `readonly rigExposure` to `AmbientRig` returning the value the rig computes today (baseline 0.72, swell, cancel, Fade_Cut)": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129739
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372154518
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372741561
+      }
+    ],
+    "8.2 Update `tests/unit/ambientRig.test.ts` and `tests/unit/manualCamera.test.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129764
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372750470
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373187410
+      }
+    ],
+    "9.1 Implement sky, PMREM and night in `src/scene/skyLighting.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129785
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373199752
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373532126
+      }
+    ],
+    "9.2 Write `tests/unit/skyLighting.test.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129809
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796374551673
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796374763365
+      }
+    ],
+    "10.1 Implement fireflies and daylight fauna in `src/scene/ambientFauna.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129838
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796374552348
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796374764114
+      }
+    ],
+    "10.2 Update `tests/unit/ambientFauna.test.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129859
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375156492
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375396704
+      }
+    ],
+    "11.1 Create `src/scene/weatherFx.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129892
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796374553431
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796374765236
+      }
+    ],
+    "11.2 Write `tests/unit/weatherFx.test.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129916
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375157400
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375396878
+      }
+    ],
+    "12.1 Implement ripples and wet look in `src/scene/creekWater.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129942
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796374554408
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796374766119
+      }
+    ],
+    "12.2 Update `tests/unit/creekWater.test.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129967
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375158861
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375397641
+      }
+    ],
+    "13. Wet surfaces in `src/scene/terrainMesh.ts` and `src/scene/treesFoliage.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372129994
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796374555187
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796374766918
+      }
+    ],
+    "14. Shared wind amplitude in `src/scene/wind.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372130022
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796374784151
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375148080
+      }
+    ],
+    "15.1 Add the layers to `src/audio/soundscape.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372130046
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796374784319
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375148261
+      }
+    ],
+    "15.2 Update `tests/unit/soundscape.test.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372130069
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375159854
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375398661
+      }
+    ],
+    "16.1 Create `src/scene/environment.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372130099
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375160472
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375399179
+      }
+    ],
+    "16.2 Write `tests/unit/environment.test.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372130125
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375407885
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796376275223
+      }
+    ],
+    "17. Wire the environment into `src/main.ts`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372130157
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375408493
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796376148337
+      }
+    ],
+    "18. Extend `scripts/verify-webgl.mjs`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372130183
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796376279625
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796378563678
+      }
+    ],
+    "19. Extend `scripts/verify-audio.mjs`": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372130205
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796376279900
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796378564127
+      }
+    ],
+    "20. Final checkpoint": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796372130233
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796378567445
+      },
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796378766424
+      }
+    ],
+    "8. Exposure ownership in the rig": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373187435
+      }
+    ],
+    "1. Environment model and look math": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796373750440
+      }
+    ],
+    "9. Sky, lighting, PMREM and night": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796374763394
+      }
+    ],
+    "10. Fireflies and daylight fauna": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375396737
+      }
+    ],
+    "11. Rain streaks": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375396904
+      }
+    ],
+    "12. Creek ripples and water look": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375397662
+      }
+    ],
+    "15. Rain and cricket layers": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796375398688
+      }
+    ],
+    "16. Environment controller": [
+      {
+        "executionId": "738c5f96-37ec-4d89-82dc-3101fabda0c5",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796376275265
+      }
+    ]
+  }
+}
