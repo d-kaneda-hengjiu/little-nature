@@ -9,6 +9,7 @@ import type {
   Texture,
   WebGLRenderer,
 } from 'three';
+import type { MicroBreakPhase } from '../math/microBreak';
 
 export type QualityMode = 'auto' | 'high' | 'low';
 export type ResolvedQuality = 'high' | 'low';
@@ -86,6 +87,61 @@ export interface Metrics {
   quality: ResolvedQuality;
   pixelRatio: number;
   frame: number;
+}
+
+/** Experience_Event names emitted by the ambient rig, in emission order during `update`. */
+export type ExperienceEventType =
+  | 'glide-paused'
+  | 'reduced-motion'
+  | 'microbreak-start'
+  | 'microbreak-phase'
+  | 'microbreak-complete'
+  | 'microbreak-cancel';
+
+export interface ExperienceEvent {
+  readonly type: ExperienceEventType;
+  /** Present only on `microbreak-phase`. */
+  readonly phase?: MicroBreakPhase;
+}
+
+export interface ExperienceState {
+  readonly paused: boolean;
+  readonly reduced: boolean;
+  /** Current glide speed in units/s. */
+  readonly speed: number;
+  /** Arc_Fraction in [0, 1). */
+  readonly arcFraction: number;
+  readonly exposure: number;
+  readonly microBreak: {
+    readonly active: boolean;
+    readonly phase: MicroBreakPhase;
+    readonly elapsed: number;
+    readonly remaining: number;
+  };
+}
+
+/** Experience_API handed to specs 04 and 05 through a module-scope variable in `main.ts`. */
+export interface ExperienceApi {
+  setGlidePaused(paused: boolean): void;
+  isGlidePaused(): boolean;
+  startMicroBreak(): void;
+  cancelMicroBreak(): void;
+  getState(): ExperienceState;
+  /** Adds a listener; returns an unsubscribe closure. */
+  subscribe(listener: (e: ExperienceEvent) => void): () => void;
+}
+
+export interface AmbientRigDeps {
+  setMotionScale(s: number, immediate?: boolean): void;
+}
+
+export interface AmbientRig extends ExperienceApi, Disposable {
+  /** Orchestrator: true while the user loop runs; the rig writes nothing while false. */
+  setDriven(driven: boolean): void;
+  /** Called from `stepFrame` with the clamped frame delta. */
+  update(dt: number, tSec: number): void;
+  /** The Experience_API view of this rig, stored by `main.ts`. */
+  readonly api: ExperienceApi;
 }
 
 export interface AppContract {

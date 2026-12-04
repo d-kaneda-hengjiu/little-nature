@@ -89,7 +89,9 @@ function makeMaterial(q: ResolvedQuality): Material {
       color: 0x9fd0cf,
       transmission: 0.9,
       ior: 1.33,
-      roughness: 0.06,
+      // Slightly rough with reduced specular so grazing views near the sun do not blow out to white.
+      roughness: 0.14,
+      specularIntensity: 0.55,
       thickness: 0.8,
       transparent: false,
       attenuationColor: 0x4f8f8a,
@@ -107,6 +109,21 @@ function makeMaterial(q: ResolvedQuality): Material {
   return mat;
 }
 
+/**
+ * Reflection strength of the sky environment on the water. The material binds scene.environment
+ * itself so this per-material value applies (with an unbound envMap three uses the scene-wide
+ * environmentIntensity instead); otherwise the white horizon mirrors as a blown-out patch.
+ */
+export const WATER_ENV_INTENSITY = 0.22;
+
+function bindEnvironment(mat: Material, scene: Scene): void {
+  const m = mat as MeshStandardMaterial;
+  if (scene.environment) {
+    m.envMap = scene.environment;
+    m.envMapIntensity = WATER_ENV_INTENSITY;
+  }
+}
+
 export function buildCreekWater(scene: Scene, q: ResolvedQuality): WaterHandle {
   const geo = buildRibbonGeometry();
   const posAttr = geo.getAttribute('position') as BufferAttribute;
@@ -116,6 +133,7 @@ export function buildCreekWater(scene: Scene, q: ResolvedQuality): WaterHandle {
 
   let quality = q;
   let material = makeMaterial(q);
+  bindEnvironment(material, scene);
   const mesh = new Mesh(geo, material);
   mesh.name = 'creekWater';
   mesh.renderOrder = 1;
@@ -148,6 +166,7 @@ export function buildCreekWater(scene: Scene, q: ResolvedQuality): WaterHandle {
     if (disposed || next === quality) return;
     const old = material;
     material = makeMaterial(next);
+    bindEnvironment(material, scene);
     mesh.material = material;
     old.dispose();
     quality = next;

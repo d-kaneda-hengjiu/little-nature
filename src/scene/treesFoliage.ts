@@ -382,11 +382,34 @@ interface TreelinePart {
   material: MeshBasicMaterial;
 }
 
+/**
+ * Baked shading for the unlit treeline: darker toward the base and on downward faces, so each
+ * silhouette reads as a rounded mass instead of a flat cut-out. Multiplies the instance color.
+ */
+export const TREELINE_SHADE = Object.freeze({ base: 0.62, top: 1.0, down: 0.82 });
+
+function bakeTreelineShade(geo: BufferGeometry): void {
+  const pos = geo.getAttribute('position') as BufferAttribute;
+  const nor = geo.getAttribute('normal') as BufferAttribute;
+  const col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const h = Math.min(1, Math.max(0, pos.getY(i))); // geometry is normalised to unit height
+    const up = 0.5 + 0.5 * nor.getY(i); // 0 facing down, 1 facing up
+    const v = (TREELINE_SHADE.base + (TREELINE_SHADE.top - TREELINE_SHADE.base) * h) *
+      (TREELINE_SHADE.down + (1 - TREELINE_SHADE.down) * up);
+    col[i * 3] = v;
+    col[i * 3 + 1] = v;
+    col[i * 3 + 2] = v;
+  }
+  geo.setAttribute('color', new BufferAttribute(col, 3));
+}
+
 function buildTreeline(): TreelinePart {
   const items = placeTreeline();
   const geometry = buildTreelineGeometry();
+  bakeTreelineShade(geometry);
   // Unlit, fog on, tone mapping off: instance colors are pre-mixed toward the fog color in the same space.
-  const material = new MeshBasicMaterial({ toneMapped: false, fog: true });
+  const material = new MeshBasicMaterial({ toneMapped: false, fog: true, vertexColors: true });
   const mesh = new InstancedMesh(geometry, material, COUNTS.treeline);
   mesh.name = 'treeline';
   writeInstances(mesh, items);

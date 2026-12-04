@@ -277,7 +277,7 @@ function buildSkyLighting(scene, renderer, q) {
   pmrem = new PMREMGenerator(renderer);
   envScene = new Scene(); envSky = sky.clone(); envScene.add(envSky);   // bake sky alone
   rt = pmrem.fromScene(envScene); scene.environment = rt.texture;
-  scene.environmentIntensity = 0.6;
+  scene.environmentIntensity = 0.35;  // was 0.6; lowered after spec 02 flora (pastel wash). Water binds its own env at 0.22.
 
   sun = new DirectionalLight(0xffd9a8, 2.4); sun.position.copy(sunDir).multiplyScalar(90);
   sun.castShadow = true; setShadowSize(sun, q == 'high' ? 2048 : 1024);

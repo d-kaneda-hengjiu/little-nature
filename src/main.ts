@@ -1,4 +1,5 @@
 import { PerspectiveCamera, Scene, type WebGLRenderer } from 'three';
+import { createAmbientRig } from './camera/ambientRig';
 import { CORRIDOR_BOOT } from './math/cameraCorridor';
 import { buildAmbientFauna } from './scene/ambientFauna';
 import { buildCreekWater } from './scene/creekWater';
@@ -11,6 +12,7 @@ import { buildTreesFoliage } from './scene/treesFoliage';
 import {
   once,
   type AppContract,
+  type ExperienceApi,
   type FaunaHandle,
   type GrassHandle,
   type Metrics,
@@ -36,6 +38,14 @@ const DOWNGRADE_AFTER_S = 3;
  * shadow-map fills and the first frames after a resume cannot start the countdown.
  */
 const DOWNGRADE_SETTLE_S = 0.5;
+
+/**
+ * Experience_API of the ambient rig, set once boot() has created the rig (null before that,
+ * or when WebGL 2 is unavailable). Deliberately not on `window.__app`. Specs 04 and 05 should
+ * receive this handle from boot() by injection rather than importing this entry module, which
+ * would create an import cycle and re-run boot().
+ */
+export let experience: ExperienceApi | null = null;
 
 const FALLBACK_TEXT =
   'Little Nature needs WebGL 2, which this browser or device does not provide.';
@@ -136,27 +146,31 @@ function boot(): void {
 
   /**
    * Eases (or, with `immediate`, sets) the wind and fauna motion speed. Not on AppContract;
-   * spec 03 calls it for prefers-reduced-motion.
+   * the ambient rig calls it for prefers-reduced-motion. A no-op when flora is disabled.
    */
   function setMotionScale(s: number, immediate = false): void {
     if (!flora) return;
     flora.wind.setMotionScale(s, immediate);
     flora.fauna.setMotionScale(s, immediate);
   }
-  const motion = { setMotionScale };
-  void motion;
 
-  if (flora) {
-    const disposeFlora = once(() => {
+  // The rig writes the boot pose (or the Window_View under reduced motion) and the exposure at
+  // construction, so the warm-up frame below already renders the first glide pose.
+  const rig = createAmbientRig(camera, renderer, { setMotionScale });
+  experience = rig.api;
+
+  const disposeAll = once(() => {
+    rig.dispose();
+    if (flora) {
       flora.fauna.dispose();
       flora.grass.dispose();
       flora.trees.dispose();
       flora.textures.dispose();
-    });
-    window.addEventListener('pagehide', (event) => {
-      if (!event.persisted) disposeFlora();
-    });
-  }
+    }
+  });
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) disposeAll();
+  });
 
   function resize(): void {
     const w = Math.max(1, canvas!.clientWidth);
@@ -209,6 +223,7 @@ function boot(): void {
     if (dt > 0) fpsEma += (1 / dt - fpsEma) * FPS_EMA_ALPHA;
     trackAutoDowngrade(dt);
     const tSec = timeMs / 1000;
+    rig.update(dt, tSec); // writes camera and exposure only while driven (user loop on)
     water.update(tSec);
     if (flora) {
       flora.wind.update(tSec);
@@ -262,13 +277,17 @@ function boot(): void {
     renderer,
     ready: false,
     stepFrame,
+    // Driven_Mode follows the user's loop intent only; visibility and context-loss halts keep
+    // it on, and runLoop() resets `last` so the first delta after any resume is 0.
     startLoop(): void {
       userWantsLoop = true;
+      rig.setDriven(true);
       resumeIfWanted(); // while the context is lost, the restore handler starts it later
     },
     stopLoop(): void {
       userWantsLoop = false;
       haltLoop();
+      rig.setDriven(false); // manual poses set after stopLoop() are not overwritten
     },
     setQuality(m: QualityMode): void {
       mode = m;
@@ -291,7 +310,8 @@ function boot(): void {
     },
   };
 
-  stepFrame(0); // warm-up frame: compiles shaders and fills the shadow map
+  rig.setDriven(userWantsLoop); // the loop starts right after warm-up
+  stepFrame(0); // warm-up frame (dt 0, boot pose): compiles shaders and fills the shadow map
   app.ready = true;
   loading?.classList.add('ready');
   window.__app = app;

@@ -1,0 +1,301 @@
+{
+  "pbtResults": {
+    "1.2 Write property tests in `tests/pbt/cameraMath.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796345548376
+    },
+    "2.2 Write property tests in `tests/pbt/microBreak.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796345641225
+    },
+    "3.2 Write property tests in `tests/pbt/rigMath.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796346267817
+    }
+  },
+  "executionHistory": {
+    "1.1 Create `src/math/cameraMath.ts`": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345282735
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345287941
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345443964
+      }
+    ],
+    "1.2 Write property tests in `tests/pbt/cameraMath.pbt.test.ts`": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345282783
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345449513
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345901551
+      }
+    ],
+    "1.3 Write unit tests in `tests/unit/cameraMath.test.ts`": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345282816
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345450497
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345901600
+      }
+    ],
+    "2.1 Create `src/math/microBreak.ts`": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345282842
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345288627
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345444634
+      }
+    ],
+    "2.2 Write property tests in `tests/pbt/microBreak.pbt.test.ts`": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345282872
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345452000
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345902844
+      }
+    ],
+    "3.1 Create `src/math/rigMath.ts`": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345282898
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345452604
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345903116
+      }
+    ],
+    "3.2 Write property tests in `tests/pbt/rigMath.pbt.test.ts`": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345282925
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345908200
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796346291518
+      }
+    ],
+    "3.3 Write unit tests in `tests/unit/rigMath.test.ts`": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345282949
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345908950
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796346292284
+      }
+    ],
+    "4. Checkpoint - Ensure all pure-math tests pass": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345282975
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796346297574
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796346367863
+      }
+    ],
+    "5.1 Add the experience types to `src/scene/types.ts`": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345283002
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796346373101
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796346425035
+      }
+    ],
+    "5.2 Create `src/camera/ambientRig.ts`": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345283034
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796346430065
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796346537510
+      }
+    ],
+    "5.3 Write unit tests in `tests/unit/ambientRig.test.ts`": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345283058
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796346542890
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796346731157
+      }
+    ],
+    "6. Wire the rig into `src/main.ts`": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345283084
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796346543276
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796346731453
+      }
+    ],
+    "7. Add glide and reduced-motion checks to `scripts/verify-webgl.mjs`": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345283116
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796346736046
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796347308458
+      }
+    ],
+    "8. Final checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345283147
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796347312918
+      },
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796347377555
+      }
+    ],
+    "1. Implement the camera spline and guards": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345901627
+      }
+    ],
+    "2. Implement the micro-break timeline": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796345902886
+      }
+    ],
+    "3. Implement the rig state advance": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796346292329
+      }
+    ],
+    "5. Implement the ambient rig": [
+      {
+        "executionId": "97b7f297-8d40-43ab-9048-692c641ae6eb",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796346731187
+      }
+    ]
+  }
+}

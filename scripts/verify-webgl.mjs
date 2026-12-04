@@ -5,6 +5,8 @@
 // `low` quality inside one page.evaluate() call. Fails on console errors, page errors,
 // WebGL/GLSL warnings, a near-uniform frame, or a draw call / triangle budget overrun. JPEG captures go to tmp/shots/.
 // Also prints a box-counting fractal dimension estimate per shot; that report never fails the run.
+// Then runs the spec 03 glide checks: passive glide, reduced-motion Window_View (with a
+// `high-window` capture) and resume, each 120 driven frames at 50 ms steps.
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -43,6 +45,204 @@ const QUALITIES = ['high', 'low'];
  */
 const DRAW_CALL_BUDGET = { high: 32, low: 20 };
 const TRIANGLE_BUDGET = { high: 800_000, low: 260_000 };
+
+// Glide checks (spec 03, Requirement 11). Each block runs inside one page.evaluate() so no
+// requestAnimationFrame callback interleaves with the synthetic 50 ms steps.
+const GLIDE_FRAMES = 120;
+const GLIDE_STEP_MS = 50;
+const GLIDE_QUALITY = 'high';
+const GLIDE_MIN_DISPLACEMENT = 1.0;
+const GLIDE_MAX_ROLL_RAD = 1e-6;
+const GLIDE_MAX_FRAME_ROT_DEG = 1.0;
+/**
+ * Window_View from src/math/cameraMath.ts (corridor control point 5, yaw 70 deg, pitch 1.5 deg).
+ * The .mjs script cannot import the TypeScript module, so the values are copied at full precision.
+ */
+const WINDOW_VIEW = {
+  position: [6.75761132076989, 1.9496422705997989, -28],
+  yawDeg: 70,
+  pitchDeg: 1.5,
+};
+const WINDOW_POS_TOL = 1e-3;
+const WINDOW_ANGLE_TOL_DEG = 0.01;
+const EXPOSURE_BASELINE = 0.72;
+const EXPOSURE_TOL = 1e-6;
+
+/**
+ * Runs `frames` driven frames in the page: startLoop() (Driven_Mode on, `last` reset so the first
+ * delta is 0), synchronous stepFrame() calls at strictly increasing synthetic times 50 ms apart,
+ * then stopLoop(). The animation loop's own rAF callback cannot run inside this synchronous block.
+ * Returns pose statistics and, with `capture`, a JPEG of the last frame plus its metrics.
+ */
+async function driveFrames(page, { frames, stepMs, quality, capture }) {
+  return page.evaluate(
+    async ({ frames, stepMs, quality, capture }) => {
+      const app = window.__app;
+      const cam = app.camera;
+      const gl = app.renderer.getContext();
+      app.setQuality(quality);
+      /** View angles from a quaternion in three's 'YXZ' Euler order (yaw Y, pitch X, roll Z). */
+      function anglesYXZ(q) {
+        const { x, y, z, w } = q;
+        const m13 = 2 * (x * z + w * y);
+        const m33 = 1 - 2 * (x * x + y * y);
+        const m23 = 2 * (y * z - w * x);
+        const m21 = 2 * (x * y + w * z);
+        const m22 = 1 - 2 * (x * x + z * z);
+        return {
+          yaw: Math.atan2(m13, m33),
+          pitch: Math.asin(-Math.max(-1, Math.min(1, m23))),
+          roll: Math.atan2(m21, m22),
+        };
+      }
+      app.startLoop();
+      const t0 = performance.now();
+      // Frame 0 has delta 0: the rig rewrites its own pose over any manual pose left by the
+      // viewpoint captures, so all statistics are measured from this first driven frame.
+      app.stepFrame(t0);
+      const start = cam.position.clone();
+      let prevQ = cam.quaternion.clone();
+      let maxRotDeg = 0;
+      let maxRoll = 0;
+      let glError = 0;
+      let dataUrl = null;
+      let metrics = null;
+      for (let i = 1; i <= frames; i++) {
+        app.stepFrame(t0 + i * stepMs);
+        const q = cam.quaternion;
+        const dot = Math.min(1, Math.abs(prevQ.dot(q)));
+        maxRotDeg = Math.max(maxRotDeg, (2 * Math.acos(dot) * 180) / Math.PI);
+        maxRoll = Math.max(maxRoll, Math.abs(anglesYXZ(q).roll));
+        prevQ = q.clone();
+        const e = gl.getError();
+        if (e !== 0 && glError === 0) glError = e;
+      }
+      if (capture) {
+        // Same task as the last render, before the drawing buffer is cleared.
+        dataUrl = app.renderer.domElement.toDataURL('image/jpeg', 0.85);
+        metrics = app.getMetrics();
+      }
+      const exposure = app.renderer.toneMappingExposure;
+      app.stopLoop();
+      const end = cam.position;
+      const a = anglesYXZ(cam.quaternion);
+      let stddev = null;
+      if (dataUrl) {
+        const img = new Image();
+        img.src = dataUrl;
+        await img.decode();
+        const w = 240;
+        const h = Math.max(1, Math.round((img.height / img.width) * w));
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, w, h);
+        const px = ctx.getImageData(0, 0, w, h).data;
+        let sum = 0;
+        let sumSq = 0;
+        for (let i = 0; i < px.length; i += 4) {
+          const l = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+          sum += l;
+          sumSq += l * l;
+        }
+        const n = w * h;
+        stddev = Math.sqrt(Math.max(0, sumSq / n - (sum / n) ** 2));
+      }
+      return {
+        start: [start.x, start.y, start.z],
+        end: [end.x, end.y, end.z],
+        displacement: start.distanceTo(end),
+        yawDeg: (a.yaw * 180) / Math.PI,
+        pitchDeg: (a.pitch * 180) / Math.PI,
+        maxRotDeg,
+        maxRoll,
+        exposure,
+        glError,
+        dataUrl,
+        metrics,
+        stddev,
+      };
+    },
+    { frames, stepMs, quality, capture },
+  );
+}
+
+function logGlide(name, r) {
+  console.log(
+    `[glide/${name}] displacement=${r.displacement.toFixed(3)} maxFrameRot=${r.maxRotDeg.toFixed(4)}deg ` +
+      `maxRoll=${r.maxRoll.toExponential(2)}rad end=(${r.end.map((v) => v.toFixed(4)).join(', ')}) ` +
+      `yaw=${r.yawDeg.toFixed(4)}deg pitch=${r.pitchDeg.toFixed(4)}deg exposure=${r.exposure.toFixed(6)}`,
+  );
+  if (r.glError !== 0) failures.push(`glide/${name}: gl.getError() = 0x${r.glError.toString(16)}`);
+  if (!(r.maxRoll <= GLIDE_MAX_ROLL_RAD)) {
+    failures.push(`glide/${name}: roll ${r.maxRoll.toExponential(2)} rad exceeds ${GLIDE_MAX_ROLL_RAD}`);
+  }
+}
+
+/** Glide, reduced-motion Window_View and resume checks (spec 03, Requirements 11.1-11.5). */
+async function runGlideChecks(page) {
+  const opts = { frames: GLIDE_FRAMES, stepMs: GLIDE_STEP_MS, quality: GLIDE_QUALITY };
+
+  // 11.1: the passive glide moves the camera, never rolls and turns slowly.
+  const glide = await driveFrames(page, { ...opts, capture: false });
+  logGlide('passive', glide);
+  if (!(glide.displacement >= GLIDE_MIN_DISPLACEMENT)) {
+    failures.push(`glide/passive: displacement ${glide.displacement.toFixed(3)} below ${GLIDE_MIN_DISPLACEMENT}`);
+  }
+  if (!(glide.maxRotDeg <= GLIDE_MAX_FRAME_ROT_DEG)) {
+    failures.push(`glide/passive: per-frame rotation ${glide.maxRotDeg.toFixed(4)} deg exceeds ${GLIDE_MAX_FRAME_ROT_DEG}`);
+  }
+
+  // 11.2, 11.3: reduced motion runs the Fade_Cut (3 s) and then holds the Window_View.
+  // The cut frame is exempt from the per-frame rotation cap (design D6), so it is only logged.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const reduced = await driveFrames(page, { ...opts, capture: true });
+  logGlide('reduced', reduced);
+  const posErr = Math.hypot(...reduced.end.map((v, i) => v - WINDOW_VIEW.position[i]));
+  const yawErr = Math.abs(((reduced.yawDeg - WINDOW_VIEW.yawDeg + 540) % 360) - 180);
+  const pitchErr = Math.abs(reduced.pitchDeg - WINDOW_VIEW.pitchDeg);
+  console.log(
+    `[glide/reduced] window view error: position=${posErr.toExponential(2)} yaw=${yawErr.toExponential(2)}deg ` +
+      `pitch=${pitchErr.toExponential(2)}deg exposure=${Math.abs(reduced.exposure - EXPOSURE_BASELINE).toExponential(2)}`,
+  );
+  if (!(posErr <= WINDOW_POS_TOL)) failures.push(`glide/reduced: position off the Window_View by ${posErr}`);
+  if (!(yawErr <= WINDOW_ANGLE_TOL_DEG)) failures.push(`glide/reduced: yaw off the Window_View by ${yawErr} deg`);
+  if (!(pitchErr <= WINDOW_ANGLE_TOL_DEG)) failures.push(`glide/reduced: pitch off the Window_View by ${pitchErr} deg`);
+  if (!(Math.abs(reduced.exposure - EXPOSURE_BASELINE) <= EXPOSURE_TOL)) {
+    failures.push(`glide/reduced: exposure ${reduced.exposure} is not ${EXPOSURE_BASELINE}`);
+  }
+  // 11.3: the window shot passes the same draw-call, triangle and non-blank checks.
+  const shot = `${GLIDE_QUALITY}-window`;
+  writeFileSync(resolve(SHOTS_DIR, `${shot}.jpg`), Buffer.from(reduced.dataUrl.split(',')[1] ?? '', 'base64'));
+  const m = reduced.metrics;
+  const callBudget = DRAW_CALL_BUDGET[GLIDE_QUALITY];
+  const triBudget = TRIANGLE_BUDGET[GLIDE_QUALITY];
+  console.log(
+    `[${shot}] resolved=${m.quality} drawCalls=${m.drawCalls}/${callBudget} triangles=${m.triangles}/${triBudget} ` +
+      `luma stddev=${reduced.stddev.toFixed(2)} frame=${m.frame} -> tmp/shots/${shot}.jpg`,
+  );
+  if (m.quality !== GLIDE_QUALITY) failures.push(`${shot}: resolved quality ${m.quality}`);
+  if (!(reduced.stddev >= MIN_LUMA_STDDEV)) {
+    failures.push(`${shot}: near-zero pixel variance (stddev ${reduced.stddev.toFixed(2)})`);
+  }
+  if (!(m.drawCalls > 0) || !(m.triangles > 0)) failures.push(`${shot}: nothing drawn`);
+  if (!(m.drawCalls <= callBudget)) failures.push(`${shot}: ${m.drawCalls} draw calls exceed budget ${callBudget}`);
+  if (!(m.triangles <= triBudget)) failures.push(`${shot}: ${m.triangles} triangles exceed budget ${triBudget}`);
+
+  // 11.4: clearing the preference resumes the glide away from the Window_View.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const resume = await driveFrames(page, { ...opts, capture: false });
+  logGlide('resume', resume);
+  const fromWindow = Math.hypot(...resume.end.map((v, i) => v - WINDOW_VIEW.position[i]));
+  console.log(`[glide/resume] distance from window view=${fromWindow.toFixed(3)}`);
+  if (!(fromWindow >= GLIDE_MIN_DISPLACEMENT)) {
+    failures.push(`glide/resume: moved only ${fromWindow.toFixed(3)} from the Window_View`);
+  }
+  if (!(resume.maxRotDeg <= GLIDE_MAX_FRAME_ROT_DEG)) {
+    failures.push(`glide/resume: per-frame rotation ${resume.maxRotDeg.toFixed(4)} deg exceeds ${GLIDE_MAX_FRAME_ROT_DEG}`);
+  }
+}
 
 const html = readFileSync(DIST_HTML);
 const server = createServer((req, res) => {
@@ -277,6 +477,7 @@ try {
       failures.push(`${s.quality}/${s.name}: ${s.triangles} triangles exceed budget ${triBudget}`);
     }
   }
+  await runGlideChecks(page);
   exitCode = failures.length === 0 ? 0 : 1;
 } catch (err) {
   failures.push(`script error: ${err instanceof Error ? err.message : String(err)}`);

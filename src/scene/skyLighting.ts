@@ -21,6 +21,8 @@ function shadowSizeFor(q: ResolvedQuality): number {
   return q === 'high' ? 2048 : 1024;
 }
 
+export const ENVIRONMENT_INTENSITY = 0.35;
+
 export function buildSkyLighting(
   scene: Scene,
   renderer: WebGLRenderer,
@@ -52,7 +54,8 @@ export function buildSkyLighting(
   const envRT = pmrem.fromScene(envScene);
   envScene.remove(envSky);
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.6;
+  // 0.35 (spec 01 said 0.6): the white horizon of the baked sky washed the meadow to pastel gray-green.
+  scene.environmentIntensity = ENVIRONMENT_INTENSITY;
 
   // Sun
   const sun = new DirectionalLight(0xffd9a8, 2.4);

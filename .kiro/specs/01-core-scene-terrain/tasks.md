@@ -82,7 +82,7 @@ Build the procedural foundation in TypeScript 5 (strict) with three 0.187.0. The
     - _Requirements: 5.1, 5.2, 5.3_
 
   - [x] 4.3 Implement `src/scene/skyLighting.ts`
-    - `buildSkyLighting(scene, renderer, q)`: `Sky` from `three/addons/objects/Sky.js` with the design uniforms (sun elevation 16°, azimuth 215°), PMREM environment baked from a scene containing only a sky clone, `environmentIntensity = 0.6`
+    - `buildSkyLighting(scene, renderer, q)`: `Sky` from `three/addons/objects/Sky.js` with the design uniforms (sun elevation 16°, azimuth 215°), PMREM environment baked from a scene containing only a sky clone, `environmentIntensity = 0.35` (originally 0.6; lowered during spec 03 visual tuning)
     - Directional sun `0xffd9a8` at intensity 2.4 with shadow casting, shadow map 2048 (`high`) / 1024 (`low`), ortho shadow camera ±70, near 1, far 260, bias -0.0004, normalBias 0.04; hemisphere light `0xa9c8f0`/`0x5c7a3c` at 0.9; `FogExp2(0xb9c9a8, 0.0065)`
     - `resize(q)` disposes the existing shadow map, sets it to `null`, and sets the new map size
     - Idempotent `dispose()` removes the sky, sun, sun target, and hemi light, and frees the sky material and geometry, the env clone, the render target, and the PMREM generator
