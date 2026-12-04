@@ -7,6 +7,20 @@
 import { mulberry32 } from './prng';
 import { cxOf, terrainH, isVegetationAllowed, distanceToCreek, WATER_Y } from './terrainHeight';
 import { CORRIDOR_POINTS, corridorDistance, corridorNearest } from './cameraCorridor';
+import {
+  ARCHETYPES,
+  CLUMP,
+  SPECIES,
+  bladeShape,
+  bladeYaw,
+  clumpTransform,
+  densityPatch,
+  flowerSpeciesFor,
+  meadowGrassColor,
+  strawBlend,
+  type BladeShape,
+  type FlowerSpecies,
+} from './meadowField';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -27,6 +41,21 @@ export interface Instance {
   readonly sy: number;
   readonly sz: number;
   readonly color: RGB;
+}
+
+/** Grass blade: a spec 02 Instance plus its spec 08 Blade_Shape (widthK, lean, bend, tipDry). */
+export interface GrassBlade extends Instance {
+  readonly shape: BladeShape;
+}
+
+/**
+ * Wildflower: a spec 02 Instance plus its spec 08 Flower_Species, Atlas_Cell (the species cell)
+ * and head tilt in radians (inside the species tilt range).
+ */
+export interface Wildflower extends Instance {
+  readonly species: FlowerSpecies;
+  readonly cell: number;
+  readonly tilt: number;
 }
 
 export interface Segment {
@@ -469,20 +498,17 @@ export function shelterOk(trees: readonly TreeSpec[]): boolean {
 // ---------------------------------------------------------------------------
 
 /**
- * Attempt caps (multiples of the requested count). Band acceptance over the candidate rectangle
- * measures ~0.25 for grass (expected ~4 attempts per blade, cap 8 = 2x margin) and ~0.059 for
- * wildflowers (expected ~17 attempts per flower, cap 60 = 3.5x margin).
+ * Attempt caps (multiples of the requested count). Grass acceptance (land, bandDensity x
+ * densityPatch) over the candidate rectangle measures ~0.20 (expected ~5 attempts per blade,
+ * cap 12 = ~2.4x margin); wildflowers ~0.059 (expected ~17 attempts per flower, cap 60 = 3.5x margin).
  */
-const CAP = Object.freeze({ grass: 8, wildflowers: 60, pebbles: 20, rocks: 40 } as const);
+export const CAP = Object.freeze({ grass: 12, wildflowers: 60, pebbles: 20, rocks: 40 } as const);
 
 /** Fixed grounding sinks (see SINK table). Rocks and pebbles derive theirs from sy. */
 const SINK = Object.freeze({ grass: 0.04, wildflower: 0.03 } as const);
 
 const GRASS_DRY = srgbHexToLinear(0x9aa35e);
 const GRASS_LUSH = srgbHexToLinear(0x4e7a36);
-const WILDFLOWER_PALETTE: readonly RGB[] = Object.freeze(
-  [0xf4efe6, 0xf2e2a0, 0xd9c8ec, 0xf1cdd2].map(srgbHexToLinear),
-);
 const PEBBLE_PALETTE: readonly RGB[] = Object.freeze([0x5e5a52, 0x6f6a5f, 0x4d4b46, 0x7a7265].map(srgbHexToLinear));
 const ROCK_PALETTE: readonly RGB[] = Object.freeze([0x6d7064, 0x5f6657, 0x7a7a6c, 0x58604f].map(srgbHexToLinear));
 
@@ -557,33 +583,55 @@ const bandPoint = (uz: number, ux: number): [number, number] => {
 
 /**
  * Grass blades (25,000 High; Low draws the first 8,000) in the corridor band around the whole
- * loop. Land rule `isVegetationAllowed(x, z, 2.4)`, accepted with probability bandDensity(x, z),
- * yaw-only rotation, sx = sz. Every attempt consumes exactly 6 rng() calls (z, x, yaw, width,
- * height, acceptance), so Low is an exact prefix of High. The color jitter reuses the acceptance
- * uniform as ua / density, which is uniform in [0, 1) given acceptance.
+ * loop, gathered into tussocks (spec 08). Every attempt consumes exactly 11 rng() calls before any
+ * rejection (z, x, yaw, width, height, acceptance, loose, archetype, bend, lean, tip; design M16),
+ * so Low is an exact prefix of High. The candidate is contracted toward its Clump_Center by
+ * `clumpTransform` (identity for Loose_Blades and Open_Cells, mass-preserving per Clump_Cell), then
+ * the band, land rule `isVegetationAllowed(x, z, 2.4)` and acceptance bandDensity x densityPatch run
+ * on the transformed point. Yaw-only rotation, sx = sz = 0.8 + 0.5 uw, sy from the archetype range
+ * shortened toward 0.7 near the path. Contracted blades face outward from the tussock center. The
+ * color jitter reuses the acceptance uniform as uc = ua / acceptance, uniform in [0, 1) given
+ * acceptance, and the Today_Grass_Color it gives is tinted by `meadowGrassColor`.
  */
-export function placeGrass(seed: number = SEEDS.grass, count: number = COUNTS.grass.high): readonly Instance[] {
+export function placeGrass(seed: number = SEEDS.grass, count: number = COUNTS.grass.high): readonly GrassBlade[] {
   const rng = mulberry32(seed);
-  return placeWithRejection<Instance>(
+  return placeWithRejection<GrassBlade>(
     count,
     CAP.grass,
     rng,
     (r) => {
-      const [x, z] = bandPoint(r(), r());
-      const yaw = TAU * r();
+      // Fixed draw order (design M16): all 11 draws happen before any rejection test.
+      const [x0, z0] = bandPoint(r(), r());
+      const yawU = r();
       const uw = r();
       const uh = r();
       const ua = r();
+      const uLoose = r();
+      const uArch = r();
+      const uBend = r();
+      const uLean = r();
+      const uTip = r();
+      const t = clumpTransform(x0, z0, uLoose < CLUMP.looseShare);
+      const x = t.x;
+      const z = t.z;
       if (outsideBand(x, z)) return null;
       if (!isVegetationAllowed(x, z, CLEARANCE.grass)) return null;
       const d = corridorDistance(x, z);
-      const density = 1 - smooth(BAND_INNER, BAND_OUTER, d);
-      if (!(ua < density)) return null;
-      const uc = ua / density;
+      const acceptance = (1 - smooth(BAND_INNER, BAND_OUTER, d)) * densityPatch(x, z);
+      if (!(ua < acceptance)) return null;
+      const uc = ua / acceptance;
+      const dx = x - t.cx;
+      const dz = z - t.cz;
+      const contracted = t.k < 1 && Math.hypot(dx, dz) > CLUMP.minRadius;
+      const yaw = bladeYaw(contracted, dx, dz, yawU);
+      const shape = bladeShape(uArch, uBend, uLean, contracted ? t.radial : null, strawBlend(x, z), uTip);
+      const syRange = ARCHETYPES[shape.archetype].sy;
+      const sy0 = lerp(syRange[0], syRange[1], uh);
+      const sy = 0.7 + (sy0 - 0.7) * (0.6 + 0.4 * smooth(2, 10, d)); // shorter near the path
       const w = 0.8 + 0.5 * uw;
-      const h = 0.7 + 0.6 * uh * (0.6 + 0.4 * smooth(2, 10, d)); // taller away from the path
-      const color = scaleRGB(mixRGB(GRASS_DRY, GRASS_LUSH, grassLushness(x, z)), 0.9 + 0.2 * uc);
-      return { x, y: terrainH(x, z) - SINK.grass, z, yaw, pitch: 0, roll: 0, sx: w, sy: h, sz: w, color };
+      const today = scaleRGB(mixRGB(GRASS_DRY, GRASS_LUSH, grassLushness(x, z)), 0.9 + 0.2 * uc);
+      const color = meadowGrassColor(x, z, uc, today);
+      return { x, y: terrainH(x, z) - SINK.grass, z, yaw, pitch: 0, roll: 0, sx: w, sy, sz: w, color, shape };
     },
     'grass',
   );
@@ -592,35 +640,62 @@ export function placeGrass(seed: number = SEEDS.grass, count: number = COUNTS.gr
 /**
  * Wildflowers (800 High; Low draws the first 300). Same band candidates as grass, clearance 2.8,
  * at least 2.0 from every trunk base, accepted with bandDensity(x, z) * wildflowerPatch(x, z)
- * (clumped), pastel colors with channels in [0.5, 1]. Every attempt consumes exactly 8 rng() calls.
+ * (clumped). Every attempt consumes exactly 10 rng() calls before any rejection (z, x, patch,
+ * stem, head, yaw, mix, pick, variant, tilt; design M16), so Low is an exact prefix of High.
+ * The species comes from `flowerSpeciesFor` (Drift_Field, or a share pick for 12 % of flowers);
+ * sy, sx = sz and the head tilt lie in the species ranges, `cell` is the species Atlas_Cell, and
+ * the colour is a species palette variant times a brightness in [0.92, 1.0] (spec 08 Req. 9, 10).
  */
 export function placeWildflowers(
   trees: readonly TreeSpec[],
   seed: number = SEEDS.wildflowers,
   count: number = COUNTS.wildflowers.high,
-): readonly Instance[] {
+): readonly Wildflower[] {
   const rng = mulberry32(seed);
-  return placeWithRejection<Instance>(
+  return placeWithRejection<Wildflower>(
     count,
     CAP.wildflowers,
     rng,
     (r) => {
+      // Fixed draw order (design M16): all 10 draws happen before any rejection test.
       const [x, z] = bandPoint(r(), r());
       const up = r();
       const us = r();
       const uh = r();
-      const yaw = TAU * r();
-      const pick = Math.min(WILDFLOWER_PALETTE.length - 1, Math.floor(r() * WILDFLOWER_PALETTE.length));
-      const uc = r();
+      const yawU = r();
+      const uMix = r();
+      const uPick = r();
+      const uVar = r();
+      const uTilt = r();
       if (outsideBand(x, z)) return null;
       if (!isVegetationAllowed(x, z, CLEARANCE.wildflower)) return null;
       if (!clearOfTrunks(trees, x, z, () => 2.0)) return null;
       if (!(up < wildflowerPatch(x, z))) return null; // cheap patch test before the corridor scan
       if (!(up < wildflowerPatch(x, z) * bandDensity(x, z))) return null;
-      const sy = 0.35 + 0.25 * us;
-      const head = 0.8 + 0.4 * uh;
-      const color = scaleRGB(WILDFLOWER_PALETTE[pick]!, 0.92 + 0.16 * uc, 0.5, 1);
-      return { x, y: terrainH(x, z) - SINK.wildflower, z, yaw, pitch: 0, roll: 0, sx: head, sy, sz: head, color };
+      const species = flowerSpeciesFor(x, z, uMix, uPick);
+      const S = SPECIES[species];
+      const sy = lerp(S.stem[0], S.stem[1], us);
+      const head = lerp(S.head[0], S.head[1], uh);
+      const tilt = lerp(S.tilt[0], S.tilt[1], uTilt);
+      const n = S.palette.length;
+      const vi = Math.min(n - 1, Math.floor(uVar * n));
+      const bright = 0.92 + 0.08 * Math.min(1, Math.max(0, uVar * n - vi));
+      const color = scaleRGB(S.palette[vi]!, bright);
+      return {
+        x,
+        y: terrainH(x, z) - SINK.wildflower,
+        z,
+        yaw: TAU * yawU,
+        pitch: 0,
+        roll: 0,
+        sx: head,
+        sy,
+        sz: head,
+        color,
+        species,
+        cell: S.cell,
+        tilt,
+      };
     },
     'wildflower',
   );

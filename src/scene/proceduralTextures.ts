@@ -1,9 +1,11 @@
 /**
  * Procedural canvas textures for foliage and fauna (spec 02, Requirement 6).
  * Everything is drawn in code with a seeded PRNG, so the bundle carries no image assets.
- * Bark 256x256 (tiling), leaf 128x128 alpha card, petal 64x64, glow 64x64.
+ * Bark 256x256 (tiling), leaf 128x128 alpha card, petal 64x64 (butterflies), glow 64x64, and the
+ * 256x128 Flower_Atlas of spec 08.
  */
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace } from 'three';
+import { ATLAS } from '../math/meadowField';
 import { mulberry32 } from '../math/prng';
 import { once, type ProceduralTextures } from './types';
 
@@ -14,13 +16,14 @@ const GLOW_SIZE = 64;
 
 const BARK_SEED = 0xba4c;
 const LEAF_SEED = 0x1eaf;
+const ATLAS_SEED = 0xf10a;
 
 type Ctx = CanvasRenderingContext2D;
 
-function makeCanvas(size: number): { canvas: HTMLCanvasElement; ctx: Ctx } {
+function makeCanvas(width: number, height = width): { canvas: HTMLCanvasElement; ctx: Ctx } {
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('proceduralTextures: 2D canvas context unavailable');
   return { canvas, ctx };
@@ -173,6 +176,201 @@ function drawGlow(ctx: Ctx): void {
   ctx.fillRect(0, 0, S, S);
 }
 
+// ---------------------------------------------------------------------------
+// Flower_Atlas (spec 08, Requirement 8)
+// ---------------------------------------------------------------------------
+
+/** Largest radius a head motif may reach from its cell center (cell half-size minus the margin). */
+export const FLOWER_HEAD_RADIUS = ATLAS.cellPx / 2 - ATLAS.marginPx; // 28 px
+const TAU = Math.PI * 2;
+
+/**
+ * Head motifs, drawn around the origin (the cell center) within FLOWER_HEAD_RADIUS (all reach at
+ * most about 25.5 px), stroke widths included.
+ * Heads are light and mostly neutral: the instance colour multiplies them and gives the hue. Each
+ * motif is drawn back to front with darker, lower layers first, which reads as soft shading.
+ */
+function drawDaisy(ctx: Ctx, rng: () => number): void {
+  const n = 14 + Math.floor(rng() * 3); // 14 to 16 petals
+  const rot = rng() * TAU;
+  for (let layer = 0; layer < 2; layer++) {
+    // Layer 0: slightly grey under-petals offset by half a step; layer 1: the white top petals.
+    ctx.fillStyle = layer === 0 ? '#dcdcd6' : '#f8f8f5';
+    for (let i = 0; i < n; i++) {
+      const len = 9.5 + rng() * 1.2; // ellipse ry; tip at 14.5 + ry <= 25.7
+      ctx.save();
+      ctx.rotate(rot + ((i + (layer === 0 ? 0.5 : 0)) / n) * TAU + (rng() - 0.5) * 0.12);
+      ctx.beginPath();
+      ctx.ellipse(0, -14.5, 2.5, len, 0, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  // Soft grey ring at the petal bases, then the yellow disc with a light highlight.
+  ctx.fillStyle = 'rgba(170,170,160,0.35)';
+  ctx.beginPath();
+  ctx.arc(0, 0, 8.5, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#f0c75a';
+  ctx.beginPath();
+  ctx.arc(0, 0, 6, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#f7dc8a';
+  ctx.beginPath();
+  ctx.arc(-1.5, -1.5, 2.8, 0, TAU);
+  ctx.fill();
+}
+
+function drawButtercup(ctx: Ctx, rng: () => number): void {
+  const rot = rng() * TAU;
+  for (let i = 0; i < 5; i++) {
+    ctx.save();
+    ctx.rotate(rot + (i / 5) * TAU + (rng() - 0.5) * 0.1);
+    // Broad rounded petal (reaches 12 + 12 = 24 px) with a darker cupped base and a thin rim.
+    ctx.beginPath();
+    ctx.ellipse(0, -12, 10, 12, 0, 0, TAU);
+    ctx.fillStyle = '#fff6d8';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(190,175,135,0.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(0, -8, 6, 6.5, 0, 0, TAU);
+    ctx.fillStyle = 'rgba(215,200,160,0.35)';
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = '#e0b44a';
+  ctx.beginPath();
+  ctx.arc(0, 0, 6.5, 0, TAU);
+  ctx.fill();
+  // Ring of stamen dots.
+  ctx.fillStyle = '#f2d27a';
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * TAU + rng() * 0.3;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * 4.2, Math.sin(a) * 4.2, 1.1, 0, TAU);
+    ctx.fill();
+  }
+}
+
+function drawYarrow(ctx: Ctx, rng: () => number): void {
+  const n = 18 + Math.floor(rng() * 7); // 18 to 24 florets
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const spread = 19.5; // floret centers within 19.5 + 0.8 jitter, radius <= 4 -> <= 24.3
+  // Faint shadow disc under the umbel so it reads as one dome at small size.
+  ctx.fillStyle = 'rgba(150,148,138,0.3)';
+  ctx.beginPath();
+  ctx.arc(0, 1, 22, 0, TAU);
+  ctx.fill();
+  for (let i = n - 1; i >= 0; i--) {
+    // Outer florets first (lower on the dome, darker), center florets last (lighter).
+    const t = Math.sqrt((i + 0.5) / n);
+    const a = i * golden + rng() * 0.4;
+    const d = spread * t + (rng() - 0.5) * 1.6;
+    const r = 3 + rng();
+    const x = Math.cos(a) * d, y = Math.sin(a) * d;
+    const g = Math.round(244 - 34 * t);
+    ctx.fillStyle = `rgb(${g},${g - 3},${g - 12})`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(175,165,140,0.75)';
+    ctx.beginPath();
+    ctx.arc(x, y, 0.9, 0, TAU);
+    ctx.fill();
+  }
+}
+
+function drawClover(ctx: Ctx, rng: () => number): void {
+  // About 30 teardrop florets in two rings: 18 long outer ones, 12 short inner ones on top.
+  const rings: readonly { n: number; dist: number; rx: number; ry: number; fill: string }[] = [
+    { n: 18, dist: 15, rx: 3.2, ry: 8.5, fill: '#dad5d0' }, // reaches 23.5
+    { n: 12, dist: 9, rx: 3, ry: 6.5, fill: '#f3f1ed' },
+  ];
+  ctx.fillStyle = 'rgba(160,150,150,0.35)';
+  ctx.beginPath();
+  ctx.arc(0, 0, 18, 0, TAU);
+  ctx.fill();
+  for (const ring of rings) {
+    const rot = rng() * TAU;
+    for (let i = 0; i < ring.n; i++) {
+      ctx.save();
+      ctx.rotate(rot + (i / ring.n) * TAU + (rng() - 0.5) * 0.15);
+      ctx.fillStyle = ring.fill;
+      ctx.beginPath();
+      ctx.ellipse(0, -ring.dist, ring.rx, ring.ry, 0, 0, TAU);
+      ctx.fill();
+      // Lighter tip highlight.
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      ctx.beginPath();
+      ctx.ellipse(0, -ring.dist - ring.ry * 0.45, ring.rx * 0.55, ring.ry * 0.35, 0, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.fillStyle = '#f7f5f2';
+  ctx.beginPath();
+  ctx.arc(0, 0, 4.5, 0, TAU);
+  ctx.fill();
+}
+
+function drawDandelion(ctx: Ctx, rng: () => number): void {
+  const n = 38 + Math.floor(rng() * 5); // about 40 seeds
+  // Faint halo so the puff keeps a round silhouette when minified.
+  ctx.fillStyle = 'rgba(246,246,240,0.22)';
+  ctx.beginPath();
+  ctx.arc(0, 0, 24.5, 0, TAU);
+  ctx.fill();
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU + (rng() - 0.5) * 0.12;
+    const len = 19.5 + rng() * 2.5; // tip center <= 22, tip radius 2.5 -> <= 24.5
+    const cx = Math.cos(a), cy = Math.sin(a);
+    ctx.strokeStyle = 'rgba(214,214,204,0.9)';
+    ctx.beginPath();
+    ctx.moveTo(cx * 3, cy * 3);
+    ctx.lineTo(cx * len, cy * len);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(246,246,240,0.85)';
+    ctx.beginPath();
+    ctx.arc(cx * len, cy * len, 2.5, 0, TAU);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#cfcfc2';
+  ctx.beginPath();
+  ctx.arc(0, 0, 3.5, 0, TAU);
+  ctx.fill();
+}
+
+const HEAD_MOTIFS: readonly ((ctx: Ctx, rng: () => number) => void)[] = [
+  drawDaisy,
+  drawButtercup,
+  drawYarrow,
+  drawClover,
+  drawDandelion,
+];
+
+/**
+ * Flower_Atlas: 4 x 2 cells of 64 px. Cells 0 to 4 hold the daisy, buttercup, yarrow, clover and
+ * dandelion heads inside a 28 px radius of the cell center (4 px transparent margin), cell 5 is
+ * opaque white for the stems, cells 6 and 7 stay transparent. Row 0 is the top of the canvas.
+ */
+export function drawFlowerAtlas(ctx: Ctx, rng: () => number): void {
+  const C = ATLAS.cellPx;
+  ctx.clearRect(0, 0, ATLAS.cols * C, ATLAS.rows * C);
+  HEAD_MOTIFS.forEach((draw, k) => {
+    ctx.save();
+    ctx.translate(C * (k % ATLAS.cols) + C / 2, C * Math.floor(k / ATLAS.cols) + C / 2);
+    draw(ctx, rng);
+    ctx.restore();
+  });
+  const s = ATLAS.stemCell;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(C * (s % ATLAS.cols), C * Math.floor(s / ATLAS.cols), C, C);
+}
+
 function toTexture(canvas: HTMLCanvasElement): CanvasTexture {
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
@@ -180,17 +378,19 @@ function toTexture(canvas: HTMLCanvasElement): CanvasTexture {
   return tex;
 }
 
-/** Draws all four textures. Throws if a 2D canvas context is unavailable. */
+/** Draws all five textures. Throws if a 2D canvas context is unavailable. */
 export function createProceduralTextures(): ProceduralTextures {
   const bark = makeCanvas(BARK_SIZE);
   const leaf = makeCanvas(LEAF_SIZE);
   const petal = makeCanvas(PETAL_SIZE);
   const glow = makeCanvas(GLOW_SIZE);
+  const atlas = makeCanvas(ATLAS.cols * ATLAS.cellPx, ATLAS.rows * ATLAS.cellPx);
 
   drawBark(bark.ctx, mulberry32(BARK_SEED));
   drawLeaf(leaf.ctx, mulberry32(LEAF_SEED));
   drawPetal(petal.ctx);
   drawGlow(glow.ctx);
+  drawFlowerAtlas(atlas.ctx, mulberry32(ATLAS_SEED));
 
   const barkTex = toTexture(bark.canvas);
   barkTex.wrapS = RepeatWrapping;
@@ -198,17 +398,20 @@ export function createProceduralTextures(): ProceduralTextures {
   const leafTex = toTexture(leaf.canvas);
   const petalTex = toTexture(petal.canvas);
   const glowTex = toTexture(glow.canvas);
+  const atlasTex = toTexture(atlas.canvas);
 
   return {
     bark: barkTex,
     leaf: leafTex,
     petal: petalTex,
     glow: glowTex,
+    flowerAtlas: atlasTex,
     dispose: once(() => {
       barkTex.dispose();
       leafTex.dispose();
       petalTex.dispose();
       glowTex.dispose();
+      atlasTex.dispose();
     }),
   };
 }

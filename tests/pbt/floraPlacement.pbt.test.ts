@@ -18,6 +18,7 @@ import {
   type ShrubSpec,
   type TreeSpec,
 } from '../../src/math/floraPlacement';
+import { SPECIES } from '../../src/math/meadowField';
 
 const SEED = fc.integer({ min: 0, max: 2 ** 32 - 1 });
 const RUNS = { numRuns: 100 };
@@ -68,6 +69,33 @@ function sceneFor(seed: number) {
   const rocks = placeRocks(trees, seed);
   const shrubs = placeShrubs(trees, rocks, seed);
   return { trees, rocks, shrubs };
+}
+
+type RGB = readonly [number, number, number] | readonly number[];
+
+const luminance = (c: RGB): number => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+
+function saturation(c: RGB): number {
+  const mx = Math.max(c[0]!, c[1]!, c[2]!);
+  const mn = Math.min(c[0]!, c[1]!, c[2]!);
+  return mx > 0 ? (mx - mn) / mx : 0;
+}
+
+/** Spec 08 Requirement 9.3: palette colours keep luminance >= 0.45 and saturation <= 0.75. */
+const paletteRuleOk = (p: RGB): boolean => luminance(p) >= 0.45 - EPS && saturation(p) <= 0.75 + EPS;
+
+/**
+ * Spec 08 Requirement 9.2: the colour equals one species palette entry times a single brightness
+ * factor in [0.92, 1.0], and that entry satisfies the palette rule of Requirement 9.3.
+ */
+function fromPalette(color: RGB, palette: readonly RGB[]): boolean {
+  return palette.some((p) => {
+    if (!paletteRuleOk(p)) return false;
+    const b = color[0]! / p[0]!;
+    if (!inRange(b, 0.92, 1.0)) return false;
+    for (let ch = 0; ch < 3; ch++) if (Math.abs(color[ch]! - b * p[ch]!) > 1e-9) return false;
+    return true;
+  });
 }
 
 const SHRUB_LO = srgbHexToLinear(0x34503a);
@@ -166,6 +194,11 @@ describe('flora placement: instance data is finite, in range and shader-compatib
    * Feature: 02-procedural-flora-fauna, Property 5: Instance data is finite, in range and shader-compatible
    * Trees, shrubs, rocks, pebbles, treeline and wildflowers: finite fields, colors in [0, 1],
    * documented scale ranges, shrub radius in [0.6, 1.0], wildflowers yaw-only with sx = sz.
+   * Note: the wildflower ranges now follow spec 08 Requirement 9 (08-meadow-variety): sy in the
+   * species stem range, sx in the species head range, and the colour is a species palette entry
+   * times a brightness in [0.92, 1.0], where every palette entry has Relative_Luminance >= 0.45
+   * and saturation <= 0.75 in linear RGB. They replace the spec 02 sy in [0.35, 0.6],
+   * sx in [0.8, 1.2] and channels in [0.5, 1] checks.
    * **Validates: Requirements 2.5, 2.6, 2.7, 14.1**
    */
   it('Property 5: Instance data is finite, in range and shader-compatible (light generators)', () => {
@@ -201,9 +234,10 @@ describe('flora placement: instance data is finite, in range and shader-compatib
         }
 
         for (const f of placeWildflowers(trees, seed)) {
-          if (!instanceFinite(f) || !yawOnly(f)) return false;
-          if (!f.color.every((c) => c >= 0.5 && c <= 1)) return false;
-          if (!inRange(f.sy, 0.35, 0.6) || !inRange(f.sx, 0.8, 1.2)) return false;
+          if (!instanceFinite(f) || !yawOnly(f) || !colorIn01(f)) return false;
+          const S = SPECIES[f.species];
+          if (!inRange(f.sy, S.stem[0], S.stem[1]) || !inRange(f.sx, S.head[0], S.head[1])) return false;
+          if (!fromPalette(f.color, S.palette)) return false;
         }
         return true;
       }),

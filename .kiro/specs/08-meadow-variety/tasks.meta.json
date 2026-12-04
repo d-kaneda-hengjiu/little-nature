@@ -1,0 +1,386 @@
+{
+  "pbtResults": {
+    "2.2 Write `tests/pbt/meadowField.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796393885732
+    },
+    "3.4 Write `tests/pbt/flowerSpecies.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796394691130
+    },
+    "3.3 Write `tests/pbt/grassVariety.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796394760045
+    }
+  },
+  "executionHistory": {
+    "1. Add the meadow section and the Baseline_Table to `scripts/verify-webgl.mjs`": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982219
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392994835
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796393669395
+      }
+    ],
+    "2.1 Create `src/math/meadowField.ts`": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982251
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392995847
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796393669579
+      }
+    ],
+    "2.2 Write `tests/pbt/meadowField.pbt.test.ts`": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982271
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796393674434
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796393980833
+      }
+    ],
+    "2.3 Write `tests/unit/meadowField.test.ts`": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982304
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796393675432
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796393981736
+      }
+    ],
+    "3.1 Rewire `placeGrass` in `src/math/floraPlacement.ts`": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982320
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796393676916
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796393983932
+      }
+    ],
+    "3.2 Rewire `placeWildflowers` in `src/math/floraPlacement.ts`": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982335
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796393992012
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796394566558
+      }
+    ],
+    "3.3 Write `tests/pbt/grassVariety.pbt.test.ts`": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982352
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796394574357
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796394811574
+      }
+    ],
+    "3.4 Write `tests/pbt/flowerSpecies.pbt.test.ts`": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982369
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796394574464
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796394809024
+      }
+    ],
+    "3.5 Update `tests/pbt/floraPlacement.pbt.test.ts`": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982382
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796394575431
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796394810056
+      }
+    ],
+    "3.6 Extend `tests/unit/floraPlacement.test.ts` with shipped-seed statistics": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982398
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796394576474
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796394812231
+      }
+    ],
+    "4. Checkpoint - pure math and placement": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982417
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796394816652
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796394903868
+      }
+    ],
+    "5.1 Add the Flower_Atlas to `src/scene/proceduralTextures.ts` and `src/scene/types.ts`": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982437
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796393677644
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796393983244
+      }
+    ],
+    "5.2 Write `tests/unit/proceduralTextures.test.ts`": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982455
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796393992749
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796394567431
+      }
+    ],
+    "5.3 Add the bounds pad to `computePaddedBounds` in `src/scene/treesFoliage.ts`": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982491
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392996655
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796393669726
+      }
+    ],
+    "6.1 Add the blade shape, width and tip tint to the grass": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982510
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796394908876
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796395179581
+      }
+    ],
+    "6.2 Add the species atlas, tilt and UV mapping to the flowers": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982525
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796395179666
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796395512941
+      }
+    ],
+    "6.3 Update `tests/unit/instancedGrass.test.ts`": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982541
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796395513557
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796395635173
+      }
+    ],
+    "7. Checkpoint - meadow integrated": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982560
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796395639620
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796395702805
+      }
+    ],
+    "8. Turn the meadow section of `scripts/verify-webgl.mjs` into gates": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982576
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796395707743
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796398228926
+      }
+    ],
+    "9. Final checkpoint": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796392982592
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796398233056
+      },
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796399076306
+      }
+    ],
+    "2. Meadow field": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796393981766
+      }
+    ],
+    "5. Textures and bounds": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796394567458
+      }
+    ],
+    "3. Placement": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796394812280
+      }
+    ],
+    "6. Grass and flowers in `src/scene/instancedGrass.ts`": [
+      {
+        "executionId": "d304cfe1-2bae-4417-a0d3-196c25602db1",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796395635198
+      }
+    ]
+  }
+}

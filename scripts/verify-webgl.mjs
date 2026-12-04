@@ -35,8 +35,33 @@
 // #hud-wind focused, the soft-rain URL sync, and equal draw calls and triangles for the same stopped
 // frame with the HUD shown and hidden. A second page forces getContext('webgl2') to null and
 // checks the Fallback_Message, no #hud and no AudioContext after a click.
+//
+// Spec 08 (Requirements 12.1-12.3, 13.1, 13.2, 14.1-14.3, 16.1-16.4): on a fresh page, the default run
+// renders the Meadow_Shots (meadow-path, meadow-tussock, meadow-drift; poses from window.__lnMath)
+// at High and Low into tmp/shots/meadow-<name>-<quality>.jpg, fails on GL errors, near-uniform
+// frames and budgets, and gates every Standard_Shot and Meadow_Shot against MEADOW_BASELINE (draw
+// calls equal, triangles <= +0.5 %, boot luma +-4.0 and Green_Share +-0.02). It checks the mesh
+// census (one `grass` of 25,000, one `wildflowers` of 800) and the wind motion of meadow-tussock at
+// High over 500 ms of app clock, and prints Fractal_D before / now with `D regression` notes (never
+// a failure), appending the D table to tmp/meadow-report.log. `--budget` adds, after the unchanged
+// spec 06 section, a same-run p95 comparison of the default High page against the spec 07
+// reference build (REFERENCE_COMMIT, built from `git archive` into tmp/budget-ref/ and cached by
+// commit hash, served at /ref/): interleaved rounds on fresh pages, gated on the medians of the
+// per-round p95 values at reference + max(0.5 ms, 8 %). Without a reference build it warns and
+// falls back to the fixed BASELINE_P95_MS.
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -370,6 +395,8 @@ async function bundleMath() {
     `export { guardedPosition, VIEW_RATE_MAX, MAX_DT } from ${ts('src/math/rigMath.ts')};`,
     `export { buildTrunkObstacles, nearestArc, MANUAL_BAND_LIMIT, MANUAL_BAND_TOL, MANUAL_IDLE_S, RETURN_RAMP_S, MANUAL_WALK_SPEED } from ${ts('src/math/manualCamera.ts')};`,
     `export { placeTrees } from ${ts('src/math/floraPlacement.ts')};`,
+    // Spec 08 Meadow_Shots: eye heights above the terrain and the step from the creek onto the grass.
+    `export { terrainH, isVegetationAllowed } from ${ts('src/math/terrainHeight.ts')};`,
   ].join('\n');
   const result = await build({
     input: VIRTUAL_MATH_ENTRY,
@@ -1228,10 +1255,10 @@ function watchPage(page, tag = '') {
 }
 
 /** Opens the app with a query in a fresh, watched page and waits for #loading.ready. */
-async function openApp(query, tag, pageOptions = { viewport: VIEWPORT, deviceScaleFactor: 1 }) {
+async function openApp(query, tag, pageOptions = { viewport: VIEWPORT, deviceScaleFactor: 1 }, base = url) {
   const page = await browser.newPage(pageOptions);
   watchPage(page, tag);
-  await page.goto(`${url}${query ? `?${query}` : ''}`, { waitUntil: 'load' });
+  await page.goto(`${base}${query ? `?${query}` : ''}`, { waitUntil: 'load' });
   await page.waitForSelector('#loading.ready', { state: 'attached', timeout: READY_TIMEOUT_MS });
   return page;
 }
@@ -1586,6 +1613,613 @@ async function measureEnvironmentBudget() {
   );
   if (!bakeOk) failures.push(`env-budget/bake: median ${bakeMs.toFixed(2)} ms exceeds ${ENV_BAKE_MEDIAN_MAX_MS} ms`);
   if (tr.glError !== 0) failures.push(`env-budget/transition: gl.getError() = 0x${tr.glError.toString(16)}`);
+  return lines;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Spec 08: meadow section (Meadow_Shots, Baseline_Table, Fractal_D report)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Meadow_Shots (design.md, Headless verification). Poses are computed in the page from
+ * window.__lnMath: the eye stands `eye` units above terrainH at corridor control point `point`;
+ * `heading` 'along' looks along the corridor tangent (central difference of the neighbouring
+ * control points, direction of travel), 'across' looks along its left normal (-tz, tx), i.e. across
+ * the vegetation band; `pitchDeg` tilts the view down. With 30 deg at eye 0.9 the tussock frame
+ * covers the ground from about 0.6 to 20 units ahead, with the 2 to 4 unit strip in its middle.
+ * `toBank`: corridor point 2 (the boot pose) lies over the creek bed, so the eye steps along the
+ * corridor normal in 0.05-unit steps (both sides, nearer side first, left on a tie) to the first
+ * point where isVegetationAllowed(x, z, MEADOW_BANK_CLEARANCE) holds, i.e. the grass edge (user
+ * decision, spec 08 task 1). The view direction is unchanged.
+ */
+const MEADOW_SHOTS = [
+  { name: 'meadow-path', point: 2, eye: 0.9, pitchDeg: 12, heading: 'along', toBank: true },
+  { name: 'meadow-tussock', point: 14, eye: 0.9, pitchDeg: 30, heading: 'along' },
+  { name: 'meadow-drift', point: 16, eye: 1.2, pitchDeg: 8, heading: 'across' },
+];
+const MEADOW_REPORT_LOG = resolve(ROOT, 'tmp/meadow-report.log');
+/** Grass clearance of placeGrass (spec 02); the bank step stops where grass may grow. */
+const MEADOW_BANK_CLEARANCE = 2.4;
+const MEADOW_BANK_STEP = 0.05;
+const MEADOW_BANK_MAX = 15;
+
+/**
+ * Baseline_Table (spec 08 task 1, Requirements 12.1, 12.2, 13.1, 13.2, 14.1): every Standard_Shot
+ * and Meadow_Shot measured by this script on the code before spec 08 (default verify:webgl run,
+ * 960 x 540, DPR 1). Luma is the JPEG mean (0-255) and greenShare the mean G / (R + G + B), both on
+ * the 240-px-wide JPEG decode used by lumaStats; fractalD is the box-counting estimate. The boot
+ * luma (124.0 / 134.0) and the Standard_Shot fractalD values are the spec 02 / spec 07 checkpoint
+ * values (tmp/checkpoint7/verify-webgl.log); the run measured 124.1 / 134.1 and D within 0.01 of them.
+ * Measured in two runs (tmp/verify-08-task1-run1.log, run2.log), identical to 0.0001 in greenShare.
+ * Task 1 recorded this table; task 8 gates against it (reportMeadow, measureMeadowBudget).
+ */
+const MEADOW_BASELINE = {
+  high: {
+    boot: { drawCalls: 27, triangles: 777_392, luma: 124.0, greenShare: 0.4102, fractalD: 1.58 },
+    overview: { drawCalls: 27, triangles: 777_392, luma: 142.1, greenShare: 0.4119, fractalD: 1.5 },
+    upstream: { drawCalls: 27, triangles: 777_392, luma: 125.2, greenShare: 0.4332, fractalD: 1.57 },
+    refuge: { drawCalls: 27, triangles: 777_392, luma: 138.1, greenShare: 0.4008, fractalD: 1.55 },
+    'meadow-path': { drawCalls: 27, triangles: 777_392, luma: 132.7, greenShare: 0.411, fractalD: 1.59 },
+    'meadow-tussock': { drawCalls: 27, triangles: 777_392, luma: 95.1, greenShare: 0.4905, fractalD: 1.61 },
+    'meadow-drift': { drawCalls: 27, triangles: 777_392, luma: 137.5, greenShare: 0.4169, fractalD: 1.61 },
+  },
+  low: {
+    boot: { drawCalls: 15, triangles: 209_112, luma: 134.0, greenShare: 0.4002, fractalD: 1.6 },
+    overview: { drawCalls: 15, triangles: 209_112, luma: 144.3, greenShare: 0.4104, fractalD: 1.49 },
+    upstream: { drawCalls: 15, triangles: 209_112, luma: 127.9, greenShare: 0.43, fractalD: 1.55 },
+    refuge: { drawCalls: 15, triangles: 209_112, luma: 139.8, greenShare: 0.3961, fractalD: 1.54 },
+    'meadow-path': { drawCalls: 15, triangles: 209_112, luma: 136.2, greenShare: 0.4024, fractalD: 1.65 },
+    'meadow-tussock': { drawCalls: 15, triangles: 209_112, luma: 100.0, greenShare: 0.481, fractalD: 1.53 },
+    'meadow-drift': { drawCalls: 15, triangles: 209_112, luma: 140.4, greenShare: 0.4121, fractalD: 1.6 },
+  },
+};
+/**
+ * Spec 06 default High p95 frame time from tmp/budget.log. Printed for information next to the
+ * same-run reference; the gate uses it only when no reference build can be made (fallback).
+ */
+const BASELINE_P95_MS = 6.5;
+/** Requirement 12.3: allowed p95 growth over the reference p95 = max(ms, rel x reference). */
+const MEADOW_P95_SLACK = { ms: 0.5, rel: 0.08 };
+/** Requirement 12.3: the last committed spec 07 build, measured in the same --budget run. */
+const REFERENCE_COMMIT = '630b88f';
+/** Cache of reference bundles: tmp/budget-ref/<full commit hash>/index.html. */
+const REFERENCE_DIR = resolve(ROOT, 'tmp/budget-ref');
+/** URL path of the reference bundle on the local server. */
+const REFERENCE_PATH = 'ref/';
+/** Interleaved rounds (reference and current once each per round, order alternating). */
+const MEADOW_P95_ROUNDS = 5;
+/** Requirement 12.2: triangles may exceed the Baseline_Table by at most this share. */
+const MEADOW_TRI_ALLOWANCE = 0.005;
+/** Requirements 13.1, 13.2: the `boot` Boot_Luma (0-255) and Green_Share tolerances. */
+const MEADOW_BOOT_LUMA_TOL = 4.0;
+const MEADOW_BOOT_GREEN_TOL = 0.02;
+/** Requirement 14.2: a Fractal_D rise above this prints a `D regression` note (never a failure). */
+const MEADOW_D_REGRESSION = 0.02;
+/** Requirement 16.4: mesh name -> instance capacity; exactly one mesh of each name. */
+const MEADOW_CENSUS = { grass: 25_000, wildflowers: 800 };
+/**
+ * Requirement 16.3: two raw frames of `shot` 500 ms of app clock apart (stepFrame in 50 ms steps);
+ * at least `minShare` of the pixels in the lower `lowerShare` of the frame change luma by `minDelta`.
+ */
+const MEADOW_WIND = { shot: 'meadow-tussock', quality: 'high', intervalMs: 500, stepMs: 50, lowerShare: 0.55, minDelta: 2, minShare: 0.02 };
+
+/**
+ * Runs in the page (passed to page.evaluate): installs window.__lnShotStats with lumaStats(dataUrl),
+ * which decodes a JPEG data URL at 240 px wide and returns the luma mean and stddev, the
+ * Green_Share (mean G / (R + G + B); a black pixel counts as 1/3) and the Fractal_D estimate.
+ */
+function installShotStats() {
+  /**
+   * Box-counting fractal dimension estimate (spec 02, Requirement 13.4, non-blocking).
+   * Sobel gradient magnitude of the luma image, edges = magnitude above the 80th
+   * percentile, box counts at 2, 4, 8, 16, 32 px, D = least-squares slope of
+   * log N against log(1 / size). Returns null when the estimate is undefined.
+   */
+  function fractalDimension(px, w, h) {
+    const luma = new Float32Array(w * h);
+    for (let i = 0, j = 0; j < luma.length; i += 4, j++) {
+      luma[j] = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+    }
+    const mag = new Float32Array(w * h);
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x;
+        const tl = luma[i - w - 1], tc = luma[i - w], tr = luma[i - w + 1];
+        const ml = luma[i - 1], mr = luma[i + 1];
+        const bl = luma[i + w - 1], bc = luma[i + w], br = luma[i + w + 1];
+        const gx = tr + 2 * mr + br - tl - 2 * ml - bl;
+        const gy = bl + 2 * bc + br - tl - 2 * tc - tr;
+        mag[i] = Math.hypot(gx, gy);
+      }
+    }
+    const sorted = Float32Array.from(mag).sort();
+    const threshold = sorted[Math.min(sorted.length - 1, Math.floor(0.8 * sorted.length))];
+    const edge = new Uint8Array(w * h);
+    let edgeCount = 0;
+    for (let i = 0; i < mag.length; i++) {
+      if (mag[i] > threshold) {
+        edge[i] = 1;
+        edgeCount++;
+      }
+    }
+    if (edgeCount === 0) return null;
+    const xs = [];
+    const ys = [];
+    for (const size of [2, 4, 8, 16, 32]) {
+      const bw = Math.ceil(w / size);
+      const occupied = new Uint8Array(bw * Math.ceil(h / size));
+      let count = 0;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (!edge[y * w + x]) continue;
+          const b = Math.floor(y / size) * bw + Math.floor(x / size);
+          if (!occupied[b]) {
+            occupied[b] = 1;
+            count++;
+          }
+        }
+      }
+      xs.push(Math.log(1 / size));
+      ys.push(Math.log(count));
+    }
+    const k = xs.length;
+    const mx = xs.reduce((a, b) => a + b, 0) / k;
+    const my = ys.reduce((a, b) => a + b, 0) / k;
+    let num = 0;
+    let den = 0;
+    for (let i = 0; i < k; i++) {
+      num += (xs[i] - mx) * (ys[i] - my);
+      den += (xs[i] - mx) ** 2;
+    }
+    const d = num / den;
+    return Number.isFinite(d) ? d : null;
+  }
+
+  async function lumaStats(dataUrl) {
+    const img = new Image();
+    img.src = dataUrl;
+    await img.decode();
+    const w = 240;
+    const h = Math.max(1, Math.round((img.height / img.width) * w));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, w, h);
+    const px = ctx.getImageData(0, 0, w, h).data;
+    let sum = 0;
+    let sumSq = 0;
+    let green = 0;
+    const n = w * h;
+    for (let i = 0; i < px.length; i += 4) {
+      const y = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+      sum += y;
+      sumSq += y * y;
+      const rgb = px[i] + px[i + 1] + px[i + 2];
+      green += rgb > 0 ? px[i + 1] / rgb : 1 / 3;
+    }
+    const mean = sum / n;
+    let fractalD = null;
+    try {
+      fractalD = fractalDimension(px, w, h);
+    } catch {
+      fractalD = null; // the report is informational and never fails the run
+    }
+    return { mean, stddev: Math.sqrt(Math.max(0, sumSq / n - mean * mean)), greenShare: green / n, fractalD };
+  }
+
+  window.__lnShotStats = { lumaStats, fractalDimension };
+}
+
+/**
+ * Requirement 16.1, 16.2: renders the Meadow_Shots at High and Low on a fresh default page with
+ * the loop stopped (the rig writes nothing, so the manual pose survives the render). Each shot
+ * renders a settle frame (the first frame after setQuality may compile) and then the captured frame
+ * at a fixed synthetic time, so the wind phase is the same on every run.
+ */
+async function runMeadowShots(mathCode) {
+  const page = await openApp('', 'meadow');
+  try {
+    await page.addScriptTag({ content: mathCode });
+    await page.evaluate(installShotStats);
+    return await page.evaluate(
+      async (o) => {
+        const app = window.__app;
+        const M = window.__lnMath;
+        if (!app || !app.ready) throw new Error('window.__app is missing or not ready');
+        if (!M || typeof M.terrainH !== 'function') throw new Error('window.__lnMath.terrainH is missing');
+        app.stopLoop();
+        const cam = app.camera;
+        const gl = app.renderer.getContext();
+        const P = M.CORRIDOR_POINTS;
+        const N = P.length;
+        function pose(s) {
+          const p = P[s.point];
+          const a = P[(s.point - 1 + N) % N];
+          const b = P[(s.point + 1) % N];
+          const len = Math.hypot(b.x - a.x, b.z - a.z);
+          let fx = (b.x - a.x) / len;
+          let fz = (b.z - a.z) / len;
+          let x = p.x;
+          let z = p.z;
+          let bankOffset = 0;
+          if (s.toBank && !M.isVegetationAllowed(x, z, o.bank.clearance)) {
+            const nx = -fz;
+            const nz = fx;
+            let found = false;
+            for (let d = o.bank.step; d <= o.bank.max && !found; d += o.bank.step) {
+              for (const sign of [1, -1]) {
+                if (M.isVegetationAllowed(p.x + sign * d * nx, p.z + sign * d * nz, o.bank.clearance)) {
+                  x = p.x + sign * d * nx;
+                  z = p.z + sign * d * nz;
+                  bankOffset = sign * d;
+                  found = true;
+                  break;
+                }
+              }
+            }
+            if (!found) throw new Error(`${s.name}: no grass within ${o.bank.max} units of corridor point ${s.point}`);
+          }
+          if (s.heading === 'across') [fx, fz] = [-fz, fx];
+          const ground = M.terrainH(x, z);
+          const pitch = (s.pitchDeg * Math.PI) / 180;
+          const eye = [x, ground + s.eye, z];
+          const dir = [fx * Math.cos(pitch), -Math.sin(pitch), fz * Math.cos(pitch)];
+          return { eye, ground, dir, bankOffset };
+        }
+        const shots = [];
+        for (const q of o.qualities) {
+          app.setQuality(q);
+          for (const [k, s] of o.shots.entries()) {
+            const { eye, ground, dir, bankOffset } = pose(s);
+            cam.position.set(eye[0], eye[1], eye[2]);
+            cam.lookAt(eye[0] + dir[0], eye[1] + dir[1], eye[2] + dir[2]);
+            cam.updateMatrixWorld();
+            const t = 300_000 + k * 10_000;
+            app.stepFrame(t);
+            app.stepFrame(t + 50);
+            // Capture in the same task as the render, before the drawing buffer is cleared.
+            const dataUrl = app.renderer.domElement.toDataURL('image/jpeg', 0.85);
+            const m = app.getMetrics();
+            const glError = gl.getError();
+            shots.push({
+              quality: q,
+              resolved: m.quality,
+              name: s.name,
+              eye,
+              ground,
+              dir,
+              bankOffset,
+              drawCalls: m.drawCalls,
+              triangles: m.triangles,
+              glError,
+              ...(await window.__lnShotStats.lumaStats(dataUrl)),
+              dataUrl,
+            });
+          }
+        }
+
+        // Requirement 16.4: mesh census by name; capacity = instanceMatrix.count (the drawn
+        // `count` follows the quality, the attribute keeps the High capacity).
+        const census = {};
+        for (const name of o.census) census[name] = [];
+        app.scene.traverse((obj) => {
+          if (obj.isMesh && Object.prototype.hasOwnProperty.call(census, obj.name)) {
+            census[obj.name].push({
+              instanced: obj.isInstancedMesh === true,
+              capacity: obj.isInstancedMesh ? obj.instanceMatrix.count : null,
+            });
+          }
+        });
+
+        // Requirement 16.3: meadow-tussock at High, two raw frames 500 ms of app clock apart.
+        // The clock advances through stepFrame in 50 ms steps (the dt clamp), so the wind phase
+        // moves by the full 500 ms and the result does not depend on wall time.
+        app.setQuality(o.wind.quality);
+        const ws = o.shots.find((s) => s.name === o.wind.shot);
+        const wp = pose(ws);
+        cam.position.set(wp.eye[0], wp.eye[1], wp.eye[2]);
+        cam.lookAt(wp.eye[0] + wp.dir[0], wp.eye[1] + wp.dir[1], wp.eye[2] + wp.dir[2]);
+        cam.updateMatrixWorld();
+        const W = gl.drawingBufferWidth;
+        const H = gl.drawingBufferHeight;
+        const rows = Math.floor(H * o.wind.lowerShare); // readPixels row 0 is the bottom of the frame
+        const lumaRows = () => {
+          const px = new Uint8Array(W * rows * 4);
+          gl.readPixels(0, 0, W, rows, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          const l = new Float32Array(W * rows);
+          for (let i = 0, j = 0; j < l.length; i += 4, j++) l[j] = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+          return l;
+        };
+        let wt = 900_000;
+        app.stepFrame(wt);
+        app.stepFrame((wt += o.wind.stepMs)); // settle (first frame after setQuality may compile)
+        const before = lumaRows();
+        const steps = Math.round(o.wind.intervalMs / o.wind.stepMs);
+        for (let i = 0; i < steps; i++) app.stepFrame((wt += o.wind.stepMs));
+        const after = lumaRows();
+        let changed = 0;
+        for (let i = 0; i < before.length; i++) if (Math.abs(after[i] - before[i]) >= o.wind.minDelta) changed++;
+        const wind = {
+          quality: app.getMetrics().quality,
+          width: W,
+          rows,
+          height: H,
+          steps,
+          advancedMs: steps * o.wind.stepMs,
+          changedShare: before.length > 0 ? changed / before.length : 0,
+          glError: gl.getError(),
+        };
+        return { shots, census, wind };
+      },
+      {
+        qualities: QUALITIES,
+        shots: MEADOW_SHOTS,
+        bank: { clearance: MEADOW_BANK_CLEARANCE, step: MEADOW_BANK_STEP, max: MEADOW_BANK_MAX },
+        census: Object.keys(MEADOW_CENSUS),
+        wind: MEADOW_WIND,
+      },
+    );
+  } finally {
+    await page.close();
+  }
+}
+
+/**
+ * Requirements 14.1, 16.1, 16.2 (report part): saves the Meadow_Shot JPEGs, fails on GL errors,
+ * resolved quality, near-uniform frames and the frame budgets as the other sections do, and prints
+ * per Standard_Shot and Meadow_Shot the draw calls, triangles, luma, Green_Share and Fractal_D next
+ * to the Baseline_Table with deltas. Appends the before / now table to tmp/meadow-report.log.
+ * Gates (Requirements 12.1, 12.2, 13.1, 13.2, 16.3, 16.4): draw calls equal to the table,
+ * triangles at most +0.5 % over it and within the frame budget, the `boot` Boot_Luma within 4.0
+ * and Green_Share within 0.02, the mesh census and the wind motion. Fractal_D only reports.
+ */
+function reportMeadow(standardShots, meadow) {
+  const { shots: meadowShots, census, wind } = meadow;
+  for (const s of meadowShots) {
+    const file = `${s.name}-${s.quality}.jpg`;
+    writeFileSync(resolve(SHOTS_DIR, file), Buffer.from(s.dataUrl.split(',')[1] ?? '', 'base64'));
+    const name = `${s.name}-${s.quality}`;
+    console.log(
+      `[${name}] eye=(${s.eye.map((v) => v.toFixed(2)).join(', ')}) terrainH=${s.ground.toFixed(3)} bankOffset=${s.bankOffset.toFixed(2)} ` +
+        `dir=(${s.dir.map((v) => v.toFixed(3)).join(', ')}) luma stddev=${s.stddev.toFixed(2)} -> tmp/shots/${file}`,
+    );
+    if (s.resolved !== s.quality) failures.push(`${name}: resolved quality ${s.resolved}`);
+    if (s.glError !== 0) failures.push(`${name}: gl.getError() = 0x${s.glError.toString(16)}`);
+    if (!(s.stddev >= MIN_LUMA_STDDEV)) failures.push(`${name}: near-zero pixel variance (stddev ${s.stddev.toFixed(2)})`);
+    checkBudgets(name, s.quality, s);
+  }
+
+  const fin = (v) => typeof v === 'number' && Number.isFinite(v);
+  const fmt = (v, d) => (fin(v) ? v.toFixed(d) : 'n/a');
+  const delta = (v, b, d) => (fin(v) && fin(b) ? `${v - b >= 0 ? '+' : ''}${(v - b).toFixed(d)}` : 'n/a');
+  const rows = [...standardShots, ...meadowShots].map((s) => ({
+    quality: s.quality,
+    name: s.name,
+    drawCalls: s.drawCalls,
+    triangles: s.triangles,
+    luma: s.mean,
+    greenShare: s.greenShare,
+    fractalD: fin(s.fractalD) ? s.fractalD : null,
+    base: MEADOW_BASELINE[s.quality]?.[s.name] ?? null,
+  }));
+  const lines = [];
+  const log = (l) => {
+    lines.push(l);
+    console.log(l);
+  };
+  log(
+    `[meadow] Baseline_Table gates (spec 08): drawCalls equal, triangles <= base x ${1 + MEADOW_TRI_ALLOWANCE} and budget, ` +
+      `boot luma +-${MEADOW_BOOT_LUMA_TOL.toFixed(1)}, boot greenShare +-${MEADOW_BOOT_GREEN_TOL}; D report only (note above +${MEADOW_D_REGRESSION})`,
+  );
+  for (const r of rows) {
+    const b = r.base ?? {};
+    const id = `meadow/${r.quality}/${r.name}`;
+    const triLimit = fin(b.triangles) ? Math.floor(b.triangles * (1 + MEADOW_TRI_ALLOWANCE)) : null;
+    const dDelta = fin(r.fractalD) && fin(b.fractalD) ? r.fractalD - b.fractalD : null;
+    log(
+      `[${id}] drawCalls=${r.drawCalls} (base ${b.drawCalls ?? 'n/a'}) ` +
+        `triangles=${r.triangles} (base ${b.triangles ?? 'n/a'}, limit ${triLimit ?? 'n/a'}/${TRIANGLE_BUDGET[r.quality]}) ` +
+        `luma=${fmt(r.luma, 1)} (base ${fmt(b.luma, 1)}, ${delta(r.luma, b.luma, 1)}) ` +
+        `greenShare=${fmt(r.greenShare, 4)} (base ${fmt(b.greenShare, 4)}, ${delta(r.greenShare, b.greenShare, 4)}) ` +
+        `D=${fmt(r.fractalD, 2)} (base ${fmt(b.fractalD, 2)}, ${delta(r.fractalD, b.fractalD, 2)})` +
+        (dDelta !== null && dDelta > MEADOW_D_REGRESSION + 1e-9 ? '  D regression' : ''),
+    );
+    if (!r.base) {
+      failures.push(`${id}: no Baseline_Table entry`);
+      continue;
+    }
+    // Requirement 12.1: draw calls equal to the Baseline_Table.
+    if (r.drawCalls !== b.drawCalls) failures.push(`${id}: ${r.drawCalls} draw calls differ from the baseline ${b.drawCalls}`);
+    // Requirement 12.2: triangles within +0.5 % of the baseline and within the frame budget.
+    if (!(r.triangles <= triLimit)) {
+      failures.push(`${id}: ${r.triangles} triangles exceed the baseline ${b.triangles} + ${MEADOW_TRI_ALLOWANCE * 100} % (${triLimit})`);
+    }
+    if (!(r.triangles <= TRIANGLE_BUDGET[r.quality])) {
+      failures.push(`${id}: ${r.triangles} triangles exceed the ${r.quality} budget ${TRIANGLE_BUDGET[r.quality]}`);
+    }
+    // Requirements 13.1, 13.2: the boot frame keeps its brightness and hue.
+    if (r.name === 'boot') {
+      if (!(Math.abs(r.luma - b.luma) <= MEADOW_BOOT_LUMA_TOL)) {
+        failures.push(`${id}: Boot_Luma ${fmt(r.luma, 1)} differs from the baseline ${b.luma.toFixed(1)} by more than ${MEADOW_BOOT_LUMA_TOL}`);
+      }
+      if (!(Math.abs(r.greenShare - b.greenShare) <= MEADOW_BOOT_GREEN_TOL)) {
+        failures.push(
+          `${id}: Green_Share ${fmt(r.greenShare, 4)} differs from the baseline ${b.greenShare.toFixed(4)} by more than ${MEADOW_BOOT_GREEN_TOL}`,
+        );
+      }
+    }
+  }
+
+  // Requirement 16.4: exactly one mesh per name, instanced, with the shipped capacity.
+  for (const [name, capacity] of Object.entries(MEADOW_CENSUS)) {
+    const found = census[name] ?? [];
+    const caps = found.map((m) => (m.instanced ? m.capacity : 'not instanced'));
+    const ok = found.length === 1 && found[0].instanced && found[0].capacity === capacity;
+    log(`[meadow/census] ${name}: ${found.length} mesh(es), capacity ${caps.join(', ') || 'n/a'} (expected 1 x ${capacity}) ${ok ? 'pass' : 'FAIL'}`);
+    if (!ok) failures.push(`meadow/census: ${name} has ${found.length} mesh(es) with capacity ${caps.join(', ') || 'n/a'}, expected one with ${capacity}`);
+  }
+
+  // Requirement 16.3: wind moves the grass between two frames 500 ms of app clock apart.
+  const windOk = wind.changedShare >= MEADOW_WIND.minShare;
+  log(
+    `[meadow/wind] ${MEADOW_WIND.shot} ${wind.quality}: ${wind.steps} x ${MEADOW_WIND.stepMs} ms = ${wind.advancedMs} ms app clock, ` +
+      `lower ${wind.rows}/${wind.height} rows x ${wind.width} px, changed (|dL| >= ${MEADOW_WIND.minDelta}) ` +
+      `${(wind.changedShare * 100).toFixed(2)} % (min ${(MEADOW_WIND.minShare * 100).toFixed(1)} %) ${windOk ? 'pass' : 'FAIL'}`,
+  );
+  if (wind.quality !== MEADOW_WIND.quality) failures.push(`meadow/wind: resolved quality ${wind.quality}`);
+  if (wind.glError !== 0) failures.push(`meadow/wind: gl.getError() = 0x${wind.glError.toString(16)}`);
+  if (!windOk) {
+    failures.push(`meadow/wind: only ${(wind.changedShare * 100).toFixed(2)} % of the lower-frame pixels changed (min ${MEADOW_WIND.minShare * 100} %)`);
+  }
+
+  // tmp/meadow-report.log: the before (Baseline_Table) and now Fractal_D per shot (Requirement 14.3).
+  const table = [
+    `verify-webgl meadow report ${new Date().toISOString()}`,
+    '  quality  shot             D before  D now  delta',
+    ...rows.map(
+      (r) =>
+        `  ${r.quality.padEnd(7)}  ${r.name.padEnd(15)}  ${fmt(r.base?.fractalD, 2).padStart(8)}  ` +
+        `${fmt(r.fractalD, 2).padStart(5)}  ${delta(r.fractalD, r.base?.fractalD, 2).padStart(5)}` +
+        (fin(r.fractalD) && fin(r.base?.fractalD) && r.fractalD - r.base.fractalD > MEADOW_D_REGRESSION + 1e-9 ? '  D regression' : ''),
+    ),
+    '',
+  ];
+  mkdirSync(dirname(MEADOW_REPORT_LOG), { recursive: true });
+  appendFileSync(MEADOW_REPORT_LOG, `${table.join('\n')}\n`);
+  console.log(`[meadow] -> ${MEADOW_REPORT_LOG.slice(ROOT.length + 1)} (appended)`);
+}
+
+/**
+ * Requirement 12.3: builds (or reuses) the reference bundle of REFERENCE_COMMIT, the last committed
+ * spec 07 build. The source is exported with `git archive` into a scratch directory under
+ * tmp/budget-ref/ (no worktree, no branch, nothing in the user's working tree changes), node_modules
+ * is a symlink to the project's, and `npm run build` runs there. The bundle is cached as
+ * tmp/budget-ref/<full hash>/index.html; the scratch directory is always removed.
+ * Returns { commit, html, cached } or { error } (not a git checkout, unknown commit, build failure).
+ */
+function prepareReferenceBundle() {
+  let commit;
+  try {
+    commit = execFileSync('git', ['-C', ROOT, 'rev-parse', '--verify', '--quiet', `${REFERENCE_COMMIT}^{commit}`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+  } catch (err) {
+    return { error: `cannot resolve commit ${REFERENCE_COMMIT} (${err instanceof Error ? err.message.split('\n')[0] : err})` };
+  }
+  const cacheDir = resolve(REFERENCE_DIR, commit);
+  const cacheFile = resolve(cacheDir, 'index.html');
+  if (existsSync(cacheFile)) return { commit, html: readFileSync(cacheFile), cached: true };
+  const srcDir = resolve(REFERENCE_DIR, `${commit}-src`);
+  const tarFile = resolve(REFERENCE_DIR, `${commit}.tar`);
+  const link = resolve(srcDir, 'node_modules');
+  const cleanup = () => {
+    // Unlink the node_modules symlink first so the recursive removal can never reach the real one.
+    try {
+      unlinkSync(link);
+    } catch {
+      // not created
+    }
+    rmSync(srcDir, { recursive: true, force: true });
+    rmSync(tarFile, { force: true });
+  };
+  try {
+    cleanup();
+    mkdirSync(srcDir, { recursive: true });
+    execFileSync('git', ['-C', ROOT, 'archive', '--format=tar', '-o', tarFile, commit], { stdio: ['ignore', 'pipe', 'pipe'] });
+    execFileSync('tar', ['-xf', tarFile, '-C', srcDir], { stdio: ['ignore', 'pipe', 'pipe'] });
+    symlinkSync(resolve(ROOT, 'node_modules'), link, 'dir');
+    console.log(`[meadow-budget] building reference ${commit.slice(0, 7)} in ${srcDir.slice(ROOT.length + 1)} ...`);
+    execFileSync('npm', ['run', 'build'], { cwd: srcDir, stdio: ['ignore', 'pipe', 'pipe'] });
+    mkdirSync(cacheDir, { recursive: true });
+    copyFileSync(resolve(srcDir, 'dist/index.html'), cacheFile);
+    return { commit, html: readFileSync(cacheFile), cached: false };
+  } catch (err) {
+    const detail = err && typeof err === 'object' && 'stderr' in err && err.stderr ? String(err.stderr).trim().split('\n').slice(-3).join(' | ') : '';
+    return { error: `reference build of ${commit.slice(0, 7)} failed: ${err instanceof Error ? err.message.split('\n')[0] : err}${detail ? ` (${detail})` : ''}` };
+  } finally {
+    cleanup();
+  }
+}
+
+/**
+ * Requirement 12.3: the `--budget` meadow section. Times the default High page the same way as the
+ * spec 06 `default` row (fresh page, BUDGET_VIEWPORT at DPR 2, ENV_BUDGET_WARMUP + ENV_BUDGET_FRAMES
+ * synchronized frames), for the current bundle and for the spec 07 reference bundle (`ref`, served
+ * at /ref/) in MEADOW_P95_ROUNDS interleaved rounds (order R C, C R, R C, ... so slow drift of the
+ * machine load hits both alike). It compares the medians of the per-round p95 values and fails when
+ * current > reference + max(0.5 ms, 8 % of reference). Without a reference it warns and gates the
+ * current median p95 against BASELINE_P95_MS instead. It is a separate run, so the spec 06
+ * environment section stays unchanged. Returns the log lines.
+ */
+async function measureMeadowBudget(ref) {
+  const lines = [];
+  const log = (s) => {
+    lines.push(s);
+    console.log(s);
+  };
+  const opts = { viewport: BUDGET_VIEWPORT, deviceScaleFactor: BUDGET_DPR };
+  const timing = { frames: ENV_BUDGET_FRAMES, warmup: ENV_BUDGET_WARMUP };
+  const time = async (which) => {
+    const base = which === 'reference' ? `${url}${REFERENCE_PATH}` : url;
+    const page = await openApp('', `meadow-budget/${which}`, opts, base);
+    try {
+      return await timeEnvironmentFrames(page, timing);
+    } finally {
+      await page.close();
+    }
+  };
+  const median = (arr) => {
+    const s = [...arr].sort((x, y) => x - y);
+    const m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  };
+  const hasRef = !ref.error;
+  log('');
+  log(
+    `Meadow (spec 08, Requirement 12.3): default High, ${ENV_BUDGET_WARMUP} warm-up + ${ENV_BUDGET_FRAMES} timed frames, ` +
+      `${MEADOW_P95_ROUNDS} interleaved rounds on fresh pages ${new Date().toISOString()}`,
+  );
+  if (hasRef) {
+    log(`  reference: spec 07 build ${ref.commit.slice(0, 7)} (${ref.cached ? 'cached' : 'built'} tmp/budget-ref/${ref.commit}/index.html)`);
+  } else {
+    log(`  WARNING: no reference build (${ref.error}); falling back to the fixed baseline ${BASELINE_P95_MS.toFixed(2)} ms`);
+  }
+  const rows = { reference: [], current: [] };
+  for (let i = 0; i < MEADOW_P95_ROUNDS; i++) {
+    const order = !hasRef ? ['current'] : i % 2 === 0 ? ['reference', 'current'] : ['current', 'reference'];
+    const parts = [];
+    for (const which of order) {
+      const r = await time(which);
+      rows[which].push(r);
+      parts.push(`${which} median ${r.median.toFixed(2)} p95 ${r.p95.toFixed(2)}`);
+      if (r.glError !== 0) failures.push(`meadow-budget/${which}: gl.getError() = 0x${r.glError.toString(16)}`);
+    }
+    log(`  round ${i + 1}: ${parts.join('  |  ')}`);
+  }
+  const curP95 = median(rows.current.map((r) => r.p95));
+  const curMedian = median(rows.current.map((r) => r.median));
+  const refP95 = hasRef ? median(rows.reference.map((r) => r.p95)) : BASELINE_P95_MS;
+  const limit = refP95 + Math.max(MEADOW_P95_SLACK.ms, MEADOW_P95_SLACK.rel * refP95);
+  const delta = curP95 - refP95;
+  const ok = curP95 <= limit;
+  const refLabel = hasRef ? 'reference' : 'baseline (fallback)';
+  if (hasRef) {
+    const refMedian = median(rows.reference.map((r) => r.median));
+    log(`  reference          median ${refMedian.toFixed(2)} ms  p95 ${refP95.toFixed(2)} ms (median of rounds)`);
+  }
+  log(`  current            median ${curMedian.toFixed(2)} ms  p95 ${curP95.toFixed(2)} ms (median of rounds)`);
+  log(
+    `  delta ${delta >= 0 ? '+' : ''}${delta.toFixed(2)} ms (${((delta / refP95) * 100).toFixed(1)} %) against ${refLabel} ` +
+      `${refP95.toFixed(2)} ms  limit ${limit.toFixed(2)} ms  ${ok ? 'pass' : 'FAIL'}`,
+  );
+  if (hasRef) log(`  (info) fixed spec 06 baseline ${BASELINE_P95_MS.toFixed(2)} ms, not gated`);
+  if (!ok) {
+    failures.push(
+      `meadow-budget/default: p95 ${curP95.toFixed(2)} ms exceeds ${limit.toFixed(2)} ms (${refLabel} ${refP95.toFixed(2)} ms)`,
+    );
+  }
   return lines;
 }
 
@@ -1953,11 +2587,17 @@ async function runHudFallback() {
 }
 
 const html = readFileSync(DIST_HTML);
+/** --budget only: the spec 07 reference bundle (Requirement 12.3), served at /ref/. */
+const reference = BUDGET_MODE ? prepareReferenceBundle() : null;
+if (reference?.error) console.warn(`WARNING: ${reference.error}; the meadow p95 gate falls back to ${BASELINE_P95_MS} ms`);
 const server = createServer((req, res) => {
   const path = (req.url ?? '').split('?')[0]; // the spec 06 preview uses ?time=&weather=
   if (path === '/' || path === '/index.html') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(html);
+  } else if (reference?.html && (path === `/${REFERENCE_PATH}` || path === `/${REFERENCE_PATH}index.html`)) {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(reference.html);
   } else {
     // The bundle must not request anything else; record it as a failure.
     failures.push(`unexpected request: ${req.method} ${req.url}`);
@@ -2001,8 +2641,12 @@ try {
     const envLines = await measureEnvironmentBudget();
     appendFileSync(BUDGET_LOG, `${envLines.join('\n')}\n`);
     console.log(`-> ${BUDGET_LOG.slice(ROOT.length + 1)} (environment section appended)`);
+    const meadowLines = await measureMeadowBudget(reference ?? { error: 'not in --budget mode' });
+    appendFileSync(BUDGET_LOG, `${meadowLines.join('\n')}\n`);
+    console.log(`-> ${BUDGET_LOG.slice(ROOT.length + 1)} (meadow section appended)`);
     exitCode = failures.length === 0 ? 0 : 1;
   } else {
+    await page.evaluate(installShotStats);
     const result = await page.evaluate(
       async ({ viewpoints, qualities }) => {
         const app = window.__app;
@@ -2019,103 +2663,7 @@ try {
         const cam = app.camera;
         const bootPos = cam.position.clone();
         const bootQuat = cam.quaternion.clone();
-
-        /** Decodes a JPEG data URL and returns the luminance mean and standard deviation. */
-        async function lumaStats(dataUrl) {
-          const img = new Image();
-          img.src = dataUrl;
-          await img.decode();
-          const w = 240;
-          const h = Math.max(1, Math.round((img.height / img.width) * w));
-          const c = document.createElement('canvas');
-          c.width = w;
-          c.height = h;
-          const ctx = c.getContext('2d', { willReadFrequently: true });
-          ctx.drawImage(img, 0, 0, w, h);
-          const px = ctx.getImageData(0, 0, w, h).data;
-          let sum = 0;
-          let sumSq = 0;
-          const n = w * h;
-          for (let i = 0; i < px.length; i += 4) {
-            const y = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
-            sum += y;
-            sumSq += y * y;
-          }
-          const mean = sum / n;
-          let fractalD = null;
-          try {
-            fractalD = fractalDimension(px, w, h);
-          } catch {
-            fractalD = null; // the report is informational and never fails the run
-          }
-          return { mean, stddev: Math.sqrt(Math.max(0, sumSq / n - mean * mean)), fractalD };
-        }
-
-        /**
-         * Box-counting fractal dimension estimate (spec 02, Requirement 13.4, non-blocking).
-         * Sobel gradient magnitude of the luma image, edges = magnitude above the 80th
-         * percentile, box counts at 2, 4, 8, 16, 32 px, D = least-squares slope of
-         * log N against log(1 / size). Returns null when the estimate is undefined.
-         */
-        function fractalDimension(px, w, h) {
-          const luma = new Float32Array(w * h);
-          for (let i = 0, j = 0; j < luma.length; i += 4, j++) {
-            luma[j] = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
-          }
-          const mag = new Float32Array(w * h);
-          for (let y = 1; y < h - 1; y++) {
-            for (let x = 1; x < w - 1; x++) {
-              const i = y * w + x;
-              const tl = luma[i - w - 1], tc = luma[i - w], tr = luma[i - w + 1];
-              const ml = luma[i - 1], mr = luma[i + 1];
-              const bl = luma[i + w - 1], bc = luma[i + w], br = luma[i + w + 1];
-              const gx = tr + 2 * mr + br - tl - 2 * ml - bl;
-              const gy = bl + 2 * bc + br - tl - 2 * tc - tr;
-              mag[i] = Math.hypot(gx, gy);
-            }
-          }
-          const sorted = Float32Array.from(mag).sort();
-          const threshold = sorted[Math.min(sorted.length - 1, Math.floor(0.8 * sorted.length))];
-          const edge = new Uint8Array(w * h);
-          let edgeCount = 0;
-          for (let i = 0; i < mag.length; i++) {
-            if (mag[i] > threshold) {
-              edge[i] = 1;
-              edgeCount++;
-            }
-          }
-          if (edgeCount === 0) return null;
-          const xs = [];
-          const ys = [];
-          for (const size of [2, 4, 8, 16, 32]) {
-            const bw = Math.ceil(w / size);
-            const occupied = new Uint8Array(bw * Math.ceil(h / size));
-            let count = 0;
-            for (let y = 0; y < h; y++) {
-              for (let x = 0; x < w; x++) {
-                if (!edge[y * w + x]) continue;
-                const b = Math.floor(y / size) * bw + Math.floor(x / size);
-                if (!occupied[b]) {
-                  occupied[b] = 1;
-                  count++;
-                }
-              }
-            }
-            xs.push(Math.log(1 / size));
-            ys.push(Math.log(count));
-          }
-          const k = xs.length;
-          const mx = xs.reduce((a, b) => a + b, 0) / k;
-          const my = ys.reduce((a, b) => a + b, 0) / k;
-          let num = 0;
-          let den = 0;
-          for (let i = 0; i < k; i++) {
-            num += (xs[i] - mx) * (ys[i] - my);
-            den += (xs[i] - mx) ** 2;
-          }
-          const d = num / den;
-          return Number.isFinite(d) ? d : null;
-        }
+        const { lumaStats } = window.__lnShotStats;
 
         const shots = [];
         for (const q of qualities) {
@@ -2162,6 +2710,7 @@ try {
       console.log(
         `[${s.quality}/${s.name}] resolved=${s.resolved} drawCalls=${s.drawCalls}/${callBudget} ` +
           `triangles=${s.triangles}/${triBudget} luma mean=${s.mean.toFixed(1)} stddev=${s.stddev.toFixed(2)} ` +
+          `greenShare=${s.greenShare.toFixed(4)} ` +
           `frame=${s.frame} -> tmp/shots/${s.quality}-${s.name}.jpg`,
       );
       // Non-blocking fractal report (Requirement 13.4): printed only, never a failure.
@@ -2193,6 +2742,8 @@ try {
     reportCoverage(await captureCoverage(page));
     reportManualWalk(await runManualWalk(page));
     await page.close();
+    // Spec 08: Meadow_Shots on a fresh page, then the meadow report against the Baseline_Table.
+    reportMeadow(result.shots, await runMeadowShots(mathCode));
     // Spec 06: presets through the query, then the stepped quiet-night transition. The default
     // boot exposure at the Window_View (Requirement 17.4) is the glide/reduced check above.
     await runEnvironmentPresets();

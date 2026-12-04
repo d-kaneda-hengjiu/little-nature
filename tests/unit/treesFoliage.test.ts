@@ -8,11 +8,13 @@ import {
   Color,
   DoubleSide,
   InstancedMesh,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshDepthMaterial,
   MeshLambertMaterial,
   MeshStandardMaterial,
+  PlaneGeometry,
   Scene,
   Texture,
   type WebGLProgramParametersWithUniforms,
@@ -30,9 +32,11 @@ import {
 import {
   BARK_ROUGHNESS,
   BARK_TINT,
+  BOUNDS_PAD,
   LEAF_ALPHA_TEST,
   LEAF_SCALE,
   buildTreesFoliage,
+  computePaddedBounds,
 } from '../../src/scene/treesFoliage';
 import { createWind } from '../../src/scene/wind';
 import type { TreesHandle } from '../../src/scene/types';
@@ -197,5 +201,34 @@ describe('buildTreesFoliage', () => {
     expect(() => h.dispose()).not.toThrow();
     expect(() => h.dispose()).not.toThrow();
     expect(s.children).toHaveLength(0);
+  });
+});
+// Validates: spec 08 Requirement 6.1
+describe('computePaddedBounds', () => {
+  function meshWithTwoInstances(): InstancedMesh {
+    const mesh = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial(), 2);
+    mesh.setMatrixAt(0, new Matrix4().makeTranslation(-3, 0, 0));
+    mesh.setMatrixAt(1, new Matrix4().makeTranslation(3, 0, 0));
+    mesh.count = 1;
+    return mesh;
+  }
+  function rawRadius(capacity: number): number {
+    const mesh = meshWithTwoInstances();
+    mesh.count = capacity;
+    mesh.computeBoundingSphere();
+    return mesh.boundingSphere!.radius;
+  }
+  it('keeps the default pad of 0.5 and restores the count', () => {
+    const mesh = meshWithTwoInstances();
+    computePaddedBounds(mesh, 2);
+    expect(BOUNDS_PAD).toBe(0.5);
+    expect(mesh.boundingSphere!.radius).toBe(rawRadius(2) + 0.5);
+    expect(mesh.count).toBe(1);
+  });
+  it('grows the radius by an explicit pad of 1.5', () => {
+    const mesh = meshWithTwoInstances();
+    computePaddedBounds(mesh, 2, 1.5);
+    expect(mesh.boundingSphere!.radius).toBe(rawRadius(2) + 1.5);
+    expect(mesh.count).toBe(1);
   });
 });

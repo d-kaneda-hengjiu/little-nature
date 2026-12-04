@@ -87,12 +87,15 @@ export interface WaterHandle extends Disposable {
   setLook(rippleStrength: number, rimColor: ArrayLike<number>, envIntensity: number): void;
 }
 
-/** Procedural canvas textures (all `CanvasTexture`, `SRGBColorSpace`). `dispose()` frees all four once. */
+/** Procedural canvas textures (all `CanvasTexture`, `SRGBColorSpace`). `dispose()` frees all five once. */
 export interface ProceduralTextures extends Disposable {
   bark: Texture;
   leaf: Texture;
+  /** Butterfly wing texture (spec 02). */
   petal: Texture;
   glow: Texture;
+  /** 256 x 128 Flower_Atlas (spec 08): heads in cells 0 to 4, opaque white stem cell 5. */
+  flowerAtlas: Texture;
 }
 
 /** Shared wind clock. `uniforms` is one object reused by every wind material. */

@@ -286,12 +286,15 @@ export function writeInstances(mesh: InstancedMesh, items: readonly Instance[]):
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
 }
 
-/** Bounding sphere over all `capacity` instances, padded for sway; the Low prefix stays inside. */
-export function computePaddedBounds(mesh: InstancedMesh, capacity: number): void {
+/**
+ * Bounding sphere over all `capacity` instances, padded by `pad` for sway; the Low prefix stays inside.
+ * Callers that omit `pad` keep `BOUNDS_PAD` (0.5).
+ */
+export function computePaddedBounds(mesh: InstancedMesh, capacity: number, pad: number = BOUNDS_PAD): void {
   const prev = mesh.count;
   mesh.count = capacity;
   mesh.computeBoundingSphere();
-  mesh.boundingSphere!.radius += BOUNDS_PAD;
+  mesh.boundingSphere!.radius += pad;
   mesh.count = prev;
 }
 
