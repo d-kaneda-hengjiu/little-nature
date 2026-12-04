@@ -7,6 +7,20 @@ import { pathToFileURL } from 'node:url';
 
 export const CAP = 1_048_576;
 export const TARGET = 800 * 1024; // 819,200
+/** Cap on the summed UTF-8 size of every <style> body (spec 07, Requirement 11.5). */
+export const INLINE_CSS_CAP = 4096;
+/**
+ * UTF-8 byte count of the bodies of every <style> element, summed.
+ * @param {string} html
+ * @returns {number}
+ */
+export function inlineCssBytes(html) {
+  let total = 0;
+  for (const m of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
+    total += Buffer.byteLength(m[1] ?? '', 'utf8');
+  }
+  return total;
+}
 
 /** Patterns for external asset references. Namespace strings such as
  *  xmlns="http://www.w3.org/2000/svg" are not matched. */
@@ -35,6 +49,10 @@ export function checkBundle(html, bytes) {
     warnings.push(`bundle is ${bytes} bytes, above target of ${TARGET} bytes`);
   }
 
+  const css = inlineCssBytes(html);
+  if (css > INLINE_CSS_CAP) {
+    errors.push(`inline CSS is ${css} bytes, exceeds cap of ${INLINE_CSS_CAP} bytes`);
+  }
   for (const { name, re } of EXTERNAL_PATTERNS) {
     for (const m of html.matchAll(re)) {
       errors.push(`external ${name} reference at offset ${m.index}: ${m[0]}`);
@@ -69,6 +87,7 @@ function main() {
   const kb = (bytes / 1024).toFixed(1);
   const pct = ((bytes / CAP) * 100).toFixed(1);
   console.log(`${file}: ${bytes} bytes (${kb} KB, ${pct}% of ${CAP}-byte cap)`);
+  console.log(`inline CSS: ${inlineCssBytes(html)} bytes (cap ${INLINE_CSS_CAP} bytes)`);
   for (const w of warnings) console.warn(`WARN: ${w}`);
   for (const e of errors) console.error(`ERROR: ${e}`);
   if (errors.length > 0) process.exit(1);

@@ -155,6 +155,28 @@ describe('environment safe mix (spec 06 Requirements 11.3, 13.1-13.7)', () => {
   });
 });
 
+describe('master level in the safe mix (spec 07 Requirements 7.8-7.10)', () => {
+  it('computeSafeMix(..., 0.5) sets master 0.5 and keeps the layer gains', () => {
+    const base = computeSafeMix(DEFAULT_LEVELS, false, DEFAULT_ENV_AUDIO);
+    const half = computeSafeMix(DEFAULT_LEVELS, false, DEFAULT_ENV_AUDIO, 0.5);
+    expect(half.master).toBe(0.5);
+    expect({ ...half, master: base.master }).toEqual(base);
+    expect(worstCaseAmplitude(half)).toBeLessThanOrEqual(MASTER_CEILING);
+  });
+
+  it('the 4-argument call at master 1 equals the 3-argument call for DEFAULT_LEVELS', () => {
+    const three = computeSafeMix(DEFAULT_LEVELS, false, DEFAULT_ENV_AUDIO);
+    const four = computeSafeMix(DEFAULT_LEVELS, false, DEFAULT_ENV_AUDIO, 1);
+    for (const key of ['master', 'wind', 'creek', 'birds', 'rain', 'crickets'] as const) {
+      expect(Object.is(four[key], three[key])).toBe(true);
+    }
+  });
+
+  it('muted still returns master 0 for any master level', () => {
+    expect(computeSafeMix(DEFAULT_LEVELS, true, DEFAULT_ENV_AUDIO, 0.5).master).toBe(0);
+  });
+});
+
 describe('clampFrequency edge values (Requirement 4.3 band)', () => {
   it('maps NaN to FREQ_MIN', () => {
     expect(FREQ_MIN).toBe(40);

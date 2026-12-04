@@ -60,10 +60,13 @@ function leavesFor(treeSeed: number, leafSeed: number): readonly LeafParams[] {
 }
 
 /**
- * Today's (committed HEAD) `makeLeaves`, loaded from git so the "first 60 leaves are today's 60"
- * check compares against the real pre-spec-06 code. The HEAD file is written to `tmp/` (scratch,
- * not committed) with its relative imports pointed at `src/math/`. Null when git is unavailable.
+ * The pre-spec-06 `makeLeaves`, loaded from git so the "first 60 leaves are the old 60" check
+ * compares against the real pre-spec-06 code. Pinned to the last commit before spec 06 touched
+ * `faunaMotion.ts` (HEAD no longer works once spec 06 is committed). The file is written to `tmp/`
+ * (scratch, not committed) with its relative imports pointed at `src/math/`. Null when git or the
+ * commit is unavailable.
  */
+const PRE_SPEC06_REF = '2b48ae1';
 type MakeLeaves = (trees: ReturnType<typeof placeTrees>, seed?: number) => readonly LeafParams[];
 let headMakeLeaves: MakeLeaves | null = null;
 let headLeafCount = 0;
@@ -71,7 +74,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 beforeAll(async () => {
   try {
-    const src = execFileSync('git', ['show', 'HEAD:src/math/faunaMotion.ts'], { cwd: ROOT, encoding: 'utf8' });
+    const src = execFileSync('git', ['show', `${PRE_SPEC06_REF}:src/math/faunaMotion.ts`], { cwd: ROOT, encoding: 'utf8' });
     const mathDir = resolve(ROOT, 'src/math');
     const patched = src.replace(/from '\.\/([A-Za-z]+)'/g, (_m, name: string) => `from '${resolve(mathDir, name)}'`);
     const out = resolve(ROOT, 'tmp/head-fauna/faunaMotion.head.ts');

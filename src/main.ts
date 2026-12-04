@@ -30,6 +30,7 @@ import {
   type WindHandle,
 } from './scene/types';
 import { createWind } from './scene/wind';
+import { createHud, showWebGLFallback, type HudHandle } from './ui/hud';
 
 /** Largest frame delta fed to the simulation, in seconds. */
 const MAX_DT = 0.05;
@@ -89,9 +90,6 @@ function createClockHours(): () => number {
   };
 }
 
-/** User gestures that may unlock Web Audio under browser autoplay policies. */
-const UNLOCK_EVENTS = ['pointerdown', 'keydown', 'touchend'] as const;
-
 /** Scratch Euler reused by readYaw, so the per-frame pose read allocates nothing. */
 const scratchEuler = new Euler(0, 0, 0, 'YXZ');
 
@@ -103,11 +101,12 @@ function readYaw(camera: Camera): number {
   return scratchEuler.setFromQuaternion(camera.quaternion, 'YXZ').y;
 }
 
-const FALLBACK_TEXT =
-  'Little Nature needs WebGL 2, which this browser or device does not provide.';
-
+/**
+ * WebGL 2 fallback, owned by the HUD module. Runs before any HUD, AudioContext or gesture
+ * listener is created, so none exists on this path.
+ */
 function showFallback(loading: HTMLElement | null): void {
-  if (loading) loading.textContent = FALLBACK_TEXT;
+  showWebGLFallback(loading);
 }
 
 /**
@@ -257,23 +256,13 @@ function boot(): void {
   let writtenEnvExposure = env.exposure;
   renderer.toneMappingExposure = composeExposure(env.exposure, rig.rigExposure);
 
-  // TODO(spec 07): replace these temporary one-shot gesture listeners with the HUD audio hint,
-  // which calls soundscape.unlock() itself. They listen on window in the capture phase and never
-  // stop propagation, so the gesture that unlocks audio (e.g. a WASD press or a canvas drag) still
-  // reaches the rig's manual-camera input.
-  function removeUnlockListeners(): void {
-    for (const type of UNLOCK_EVENTS) window.removeEventListener(type, onFirstGesture, true);
-  }
-  function onFirstGesture(): void {
-    removeUnlockListeners();
-    sound.unlock();
-  }
-  for (const type of UNLOCK_EVENTS) {
-    window.addEventListener(type, onFirstGesture, { capture: true, passive: true });
-  }
+  // HUD (spec 07), created once `app` exists (below). It owns audio unlocking: trusted gestures on
+  // window (capture, passive, never stopping propagation) call sound.unlock(), plus the Audio_Hint.
+  let hud: HudHandle | null = null;
 
   const disposeAll = once(() => {
-    removeUnlockListeners();
+    hud?.dispose(); // first: releases the API subscriptions and gesture listeners
+    hud = null;
     env.dispose(); // before the handles it writes; also disposes the rain streaks
     weatherFx.dispose(); // idempotent
     environment = null;
@@ -441,6 +430,14 @@ function boot(): void {
       if (isMood(mood)) env.applyMood(mood); // any other value is ignored
     },
   };
+
+  hud = createHud({
+    environment: env.api,
+    experience: rig.api,
+    soundscape: sound,
+    getQualityMode: () => mode, // the requested mode, not the resolved quality
+    setQualityMode: (m) => app.setQuality(m),
+  });
 
   rig.setDriven(userWantsLoop); // the loop starts right after warm-up
   stepFrame(0); // warm-up frame (dt 0, boot pose): compiles shaders and fills the shadow map

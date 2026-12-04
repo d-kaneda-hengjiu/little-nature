@@ -27,6 +27,14 @@
 // frame-to-frame mean luma change above 2.0 or a bake frame above 2 x its neighbours + 0.5. JPEGs go
 // to tmp/shots/env-*.jpg. `--budget` adds the environment section (preset and transition p95 against
 // the default, bake median) and appends it to tmp/budget.log.
+//
+// Spec 07 (Requirements 13.1, 13.4, 14.1, 14.4, 15.1-15.7): on a fresh page, the default run checks
+// the App_Contract key set, #hud and every named control at #loading.ready, the auto-hide (hidden
+// after Boot_Reveal + 1 s, shown after a 20 px mouse move), the trusted Space / Q / M / B keys
+// (pause holds the camera, quality cycle, mute, micro-break), that Space and Q do nothing with
+// #hud-wind focused, the soft-rain URL sync, and equal draw calls and triangles for the same stopped
+// frame with the HUD shown and hidden. A second page forces getContext('webgl2') to null and
+// checks the Fallback_Message, no #hud and no AudioContext after a click.
 import { createServer } from 'node:http';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -1581,6 +1589,369 @@ async function measureEnvironmentBudget() {
   return lines;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Spec 07: HUD presence, auto-hide, trusted keys, focus guard, URL sync, draw-call identity, fallback
+// ---------------------------------------------------------------------------------------------
+
+/** App_Contract fields (Requirement 13.4): the HUD adds none. */
+const HUD_CONTRACT_KEYS = [
+  'camera', 'getMetrics', 'ready', 'renderer', 'scene', 'setMood', 'setQuality', 'startLoop', 'stepFrame', 'stopLoop',
+];
+/** Controls of Requirements 3.1, 6 and 7.1 plus the Settings_Chip (Requirement 15.1). */
+const HUD_CONTROLS = [
+  '#hud-chip',
+  ...['dawn', 'morning', 'noon', 'golden-hour', 'dusk', 'night'].map((p) => `#hud button[data-time="${p}"]`),
+  '#hud-time',
+  ...['off', 'day-cycle', 'real-clock'].map((v) => `#hud-auto-${v}`),
+  ...ENV_WEATHER_PRESETS.map((v) => `#hud-weather-${v}`),
+  '#hud-wind',
+  ...['golden-calm', 'fresh-morning', 'misty-dawn', 'soft-rain', 'quiet-night', 'living-day'].map((v) => `#hud-mood-${v}`),
+  '#hud-pause',
+  '#hud-break',
+  ...['auto', 'high', 'low'].map((v) => `#hud-quality-${v}`),
+  '#hud-mute',
+  ...['master', 'wind', 'creek', 'birds'].map((v) => `#hud-vol-${v}`),
+];
+const HUD_LEGENDS = ['Mood', 'Time', 'Weather', 'Wind', 'Camera', 'Quality', 'Sound'];
+/** Boot_Reveal (6,000 ms) plus 1,000 ms without input (Requirement 15.2). */
+const HUD_HIDE_WAIT_MS = 6000 + 1000;
+/** Idle_Timeout (4,000 ms) plus slack, for waiting on a hide after input. */
+const HUD_IDLE_WAIT_MS = 4000 + 2000;
+const HUD_MOVE_PX = 20;
+/** Paused glide: after 4 s the camera must move less than 0.05 units in 1 s (task 8). */
+const HUD_PAUSE_SETTLE_MS = 4000;
+const HUD_PAUSE_WINDOW_MS = 1000;
+const HUD_PAUSE_MAX_MOVE = 0.05;
+/** Resumed glide: must move at least this far in HUD_RESUME_WINDOW_MS. */
+const HUD_RESUME_WINDOW_MS = 4000;
+const HUD_RESUME_MIN_MOVE = 0.1;
+/** URL_Sync is 1,000 ms after the last environment event; the check allows 1,500 ms. */
+const HUD_URL_TIMEOUT_MS = 1500;
+const HUD_STATE_TIMEOUT_MS = 1000;
+const HUD_FALLBACK_TEXT = 'Little Nature needs WebGL 2, which this browser or device does not provide.';
+
+/** Reads the HUD state from the DOM and the App_Contract (design H13). */
+async function hudState(page) {
+  return page.evaluate(() => {
+    const q = (s) => document.querySelector(s);
+    const cam = window.__app.camera.position;
+    return {
+      state: q('#hud')?.dataset.state ?? null,
+      expanded: q('#hud-chip')?.getAttribute('aria-expanded') ?? null,
+      paused: q('#hud-pause')?.getAttribute('aria-pressed') ?? null,
+      breakOn: q('#hud-break')?.getAttribute('aria-pressed') ?? null,
+      breakDisabled: q('#hud-break')?.getAttribute('aria-disabled') ?? null,
+      muted: q('#hud-mute')?.getAttribute('aria-pressed') ?? null,
+      quality: q('input[name="hud-quality"]:checked')?.value ?? null,
+      resolved: window.__app.getMetrics().quality,
+      wind: q('#hud-wind')?.value ?? null,
+      search: location.search,
+      cam: [cam.x, cam.y, cam.z],
+    };
+  });
+}
+
+/** Waits for a predicate on hudState(); returns the last state and whether it held in time. */
+async function waitHud(page, pred, timeoutMs = HUD_STATE_TIMEOUT_MS) {
+  const t0 = Date.now();
+  let s = await hudState(page);
+  while (!pred(s) && Date.now() - t0 < timeoutMs) {
+    await page.waitForTimeout(50);
+    s = await hudState(page);
+  }
+  return { s, ok: pred(s), ms: Date.now() - t0 };
+}
+
+const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/** Moves the mouse HUD_MOVE_PX px in small button-less steps (a Reveal_Activity). */
+async function hudMouseMove(page, from) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.move(from.x + HUD_MOVE_PX, from.y, { steps: 5 });
+  return { x: from.x + HUD_MOVE_PX, y: from.y };
+}
+
+/** Requirements 13.1, 13.4, 14.1, 14.4, 15.1-15.6 on a fresh page (no spec 05 input history). */
+async function runHudChecks() {
+  const page = await openApp('', 'hud');
+  try {
+    // 15.1, 13.1, 13.4: contract unchanged, #hud present at ready, every control named.
+    const s0 = await page.evaluate(
+      ({ controls, legends }) => {
+        /** Accessible name: aria-label, aria-labelledby, a label element, or the visible text. */
+        function name(el) {
+          const aria = el.getAttribute('aria-label')?.trim();
+          if (aria) return aria;
+          const by = el.getAttribute('aria-labelledby');
+          if (by) {
+            const t = by.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim();
+            if (t) return t;
+          }
+          if (el.labels && el.labels.length) {
+            const t = [...el.labels].map((l) => l.textContent ?? '').join(' ').trim();
+            if (t) return t;
+          }
+          return el.tagName === 'BUTTON' ? (el.textContent ?? '').trim() : '';
+        }
+        const missing = [];
+        const unnamed = [];
+        const names = {};
+        for (const sel of controls) {
+          const el = document.querySelector(sel);
+          if (!el) missing.push(sel);
+          else {
+            const n = name(el);
+            names[sel] = n;
+            if (!n) unnamed.push(sel);
+          }
+        }
+        const root = document.querySelector('#hud');
+        const foundLegends = [...document.querySelectorAll('#hud fieldset > legend')].map((l) => l.textContent.trim());
+        return {
+          ready: document.querySelector('#loading')?.classList.contains('ready') ?? false,
+          keys: Object.keys(window.__app).sort(),
+          hud: !!root,
+          hudCount: document.querySelectorAll('#hud').length,
+          rootLabel: root?.getAttribute('aria-label') ?? null,
+          state: root?.dataset.state ?? null,
+          panelHidden: document.querySelector('#hud-panel')?.hidden ?? null,
+          missing,
+          unnamed,
+          count: Object.keys(names).length,
+          missingLegends: legends.filter((l) => !foundLegends.includes(l)),
+        };
+      },
+      { controls: HUD_CONTROLS, legends: HUD_LEGENDS },
+    );
+    const keysOk = JSON.stringify(s0.keys) === JSON.stringify(HUD_CONTRACT_KEYS);
+    console.log(
+      `[hud/structure] ready=${s0.ready} #hud=${s0.hudCount} label="${s0.rootLabel}" state=${s0.state} ` +
+        `panelHidden=${s0.panelHidden} controls=${s0.count}/${HUD_CONTROLS.length} named, missing=${s0.missing.length} ` +
+        `unnamed=${s0.unnamed.length} legends missing=${s0.missingLegends.length} contractKeys=${keysOk ? 'unchanged' : s0.keys.join(',')}`,
+    );
+    if (!keysOk) failures.push(`hud/structure: App_Contract keys changed: ${s0.keys.join(', ')}`);
+    if (!s0.ready || s0.hudCount !== 1) failures.push(`hud/structure: expected 1 #hud at #loading.ready, found ${s0.hudCount}`);
+    if (s0.rootLabel !== 'Scene controls') failures.push(`hud/structure: #hud aria-label is "${s0.rootLabel}"`);
+    if (s0.state !== 'shown') failures.push(`hud/structure: boot data-state is ${s0.state}, expected shown`);
+    if (s0.panelHidden !== true) failures.push('hud/structure: the Panel is not collapsed at boot');
+    for (const sel of s0.missing) failures.push(`hud/structure: missing control ${sel}`);
+    for (const sel of s0.unnamed) failures.push(`hud/structure: control ${sel} has no accessible name`);
+    for (const l of s0.missingLegends) failures.push(`hud/structure: missing fieldset legend "${l}"`);
+
+    // 15.2: hidden after Boot_Reveal + 1 s without input, shown after a 20 px mouse move.
+    await page.waitForTimeout(HUD_HIDE_WAIT_MS);
+    const idle = await hudState(page);
+    const center = { x: VIEWPORT.width / 2, y: VIEWPORT.height / 2 };
+    let mouse = await hudMouseMove(page, center);
+    const moved = await waitHud(page, (s) => s.state === 'shown');
+    console.log(`[hud/visibility] after ${HUD_HIDE_WAIT_MS} ms idle: ${idle.state}; after a ${HUD_MOVE_PX} px move: ${moved.s.state}`);
+    if (idle.state !== 'hidden') failures.push(`hud/visibility: data-state ${idle.state} after ${HUD_HIDE_WAIT_MS} ms without input`);
+    if (!moved.ok) failures.push(`hud/visibility: data-state ${moved.s.state} after a ${HUD_MOVE_PX} px mouse move`);
+
+    // 15.3: trusted keys. Space pauses and holds the camera, then resumes.
+    await page.keyboard.press('Space');
+    const paused = await waitHud(page, (s) => s.paused === 'true');
+    await page.waitForTimeout(HUD_PAUSE_SETTLE_MS);
+    const holdA = (await hudState(page)).cam;
+    await page.waitForTimeout(HUD_PAUSE_WINDOW_MS);
+    const holdB = (await hudState(page)).cam;
+    const holdMove = dist3(holdA, holdB);
+    await page.keyboard.press('Space');
+    const resumed = await waitHud(page, (s) => s.paused === 'false');
+    const runA = resumed.s.cam;
+    await page.waitForTimeout(HUD_RESUME_WINDOW_MS);
+    const runMove = dist3(runA, (await hudState(page)).cam);
+    console.log(
+      `[hud/keys] Space: aria-pressed ${paused.s.paused}, moved ${holdMove.toExponential(2)}/${HUD_PAUSE_MAX_MOVE} in ` +
+        `${HUD_PAUSE_WINDOW_MS} ms after ${HUD_PAUSE_SETTLE_MS} ms; Space again: aria-pressed ${resumed.s.paused}, ` +
+        `moved ${runMove.toFixed(3)} in ${HUD_RESUME_WINDOW_MS} ms (>= ${HUD_RESUME_MIN_MOVE})`,
+    );
+    if (!paused.ok) failures.push(`hud/keys: Space left #hud-pause aria-pressed=${paused.s.paused}`);
+    if (!(holdMove < HUD_PAUSE_MAX_MOVE)) failures.push(`hud/keys: paused camera moved ${holdMove.toFixed(4)} in ${HUD_PAUSE_WINDOW_MS} ms`);
+    if (!resumed.ok) failures.push(`hud/keys: second Space left #hud-pause aria-pressed=${resumed.s.paused}`);
+    if (!(runMove >= HUD_RESUME_MIN_MOVE)) failures.push(`hud/keys: resumed glide moved only ${runMove.toFixed(4)}`);
+
+    // Q steps Auto -> High -> Low -> Auto; getMetrics().quality follows at High and Low.
+    const q0 = await hudState(page);
+    const steps = [];
+    for (const want of ['high', 'low', 'auto']) {
+      await page.keyboard.press('KeyQ');
+      const r = await waitHud(page, (s) => s.quality === want);
+      steps.push(`${r.s.quality}(${r.s.resolved})`);
+      if (!r.ok) failures.push(`hud/keys: Q checked quality ${r.s.quality}, expected ${want}`);
+      if (want !== 'auto' && r.s.resolved !== want) failures.push(`hud/keys: Q to ${want}: getMetrics().quality ${r.s.resolved}`);
+    }
+    console.log(`[hud/keys] Q: ${q0.quality} -> ${steps.join(' -> ')}`);
+    if (q0.quality !== 'auto') failures.push(`hud/keys: boot quality radio ${q0.quality}, expected auto`);
+
+    // M toggles mute (and back).
+    await page.keyboard.press('KeyM');
+    const m1 = await waitHud(page, (s) => s.muted === 'true');
+    await page.keyboard.press('KeyM');
+    const m2 = await waitHud(page, (s) => s.muted === 'false');
+    console.log(`[hud/keys] M: aria-pressed ${m1.s.muted} -> ${m2.s.muted}`);
+    if (!m1.ok || !m2.ok) failures.push(`hud/keys: M did not toggle #hud-mute (${m1.s.muted}, ${m2.s.muted})`);
+
+    // B starts and cancels the micro-break (the rig is in `auto` mode: no drag or walk on this page).
+    const b0 = await hudState(page);
+    await page.keyboard.press('KeyB');
+    const b1 = await waitHud(page, (s) => s.breakOn === 'true');
+    await page.keyboard.press('KeyB');
+    const b2 = await waitHud(page, (s) => s.breakOn === 'false');
+    console.log(
+      `[hud/keys] B: aria-disabled ${b0.breakDisabled}, aria-pressed ${b0.breakOn} -> ${b1.s.breakOn} -> ${b2.s.breakOn}`,
+    );
+    if (b0.breakDisabled !== 'false') failures.push(`hud/keys: #hud-break aria-disabled=${b0.breakDisabled} in auto mode`);
+    if (!b1.ok) failures.push(`hud/keys: B did not start the micro-break (aria-pressed ${b1.s.breakOn})`);
+    if (!b2.ok) failures.push(`hud/keys: second B did not cancel the micro-break (aria-pressed ${b2.s.breakOn})`);
+
+    // Open the Panel with the Settings_Chip (the sliders are not focusable while it is collapsed).
+    mouse = await hudMouseMove(page, { x: mouse.x - HUD_MOVE_PX, y: mouse.y });
+    await waitHud(page, (s) => s.state === 'shown');
+    await page.click('#hud-chip');
+    const open = await waitHud(page, (s) => s.expanded === 'true');
+    if (!open.ok) failures.push(`hud/panel: Settings_Chip left aria-expanded=${open.s.expanded}`);
+
+    // 15.4: Space and Q do nothing while #hud-wind has focus.
+    await page.focus('#hud-wind');
+    const f0 = await hudState(page);
+    await page.keyboard.press('Space');
+    await page.keyboard.press('KeyQ');
+    await page.waitForTimeout(300);
+    const f1 = await hudState(page);
+    const focused = await page.evaluate(() => document.activeElement?.id ?? null);
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    const guardOk = f0.paused === f1.paused && f0.quality === f1.quality && f0.wind === f1.wind;
+    console.log(
+      `[hud/focus] focused=#${focused}: pause ${f0.paused} -> ${f1.paused}, quality ${f0.quality} -> ${f1.quality}, ` +
+        `wind ${f0.wind} -> ${f1.wind}`,
+    );
+    if (focused !== 'hud-wind') failures.push(`hud/focus: focus is on #${focused}, expected #hud-wind`);
+    if (!guardOk) failures.push('hud/focus: Space or Q changed the pause state, quality or wind with #hud-wind focused');
+
+    // 15.5: select soft-rain in the Panel; the URL carries weather=rain and auto=off within 1.5 s.
+    const search0 = (await hudState(page)).search;
+    await page.check('#hud-mood-soft-rain');
+    const url = await waitHud(
+      page,
+      (s) => s.search.includes('weather=rain') && s.search.includes('auto=off'),
+      HUD_URL_TIMEOUT_MS,
+    );
+    console.log(`[hud/url] soft-rain: "${search0}" -> "${url.s.search}" after ${url.ms} ms`);
+    if (!url.ok) failures.push(`hud/url: search "${url.s.search}" lacks weather=rain and auto=off after ${HUD_URL_TIMEOUT_MS} ms`);
+
+    // 14.1, 15.6: the same stopped frame with the HUD shown (panel open) and hidden draws the same.
+    // Release both Holds first: focus leaves the radio and the pointer leaves the HUD_Root.
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    await hudMouseMove(page, center);
+    const frame = (label) =>
+      page.evaluate(
+        ({ label }) => {
+          const app = window.__app;
+          const gl = app.renderer.getContext();
+          if (label === 'shown') {
+            app.stopLoop();
+            app.setQuality('high');
+            app.stepFrame(900_000);
+          }
+          app.stepFrame(900_000); // same time: dt 0, the same frame
+          const m = app.getMetrics();
+          return {
+            state: document.querySelector('#hud')?.dataset.state ?? null,
+            panelOpen: document.querySelector('#hud-panel')?.hidden === false,
+            drawCalls: m.drawCalls,
+            triangles: m.triangles,
+            quality: m.quality,
+            glError: gl.getError(),
+          };
+        },
+        { label },
+      );
+    const shown = await frame('shown');
+    const hiddenWait = await waitHud(page, (s) => s.state === 'hidden', HUD_IDLE_WAIT_MS);
+    const hidden = await frame('hidden');
+    await page.evaluate(() => window.__app.startLoop());
+    console.log(
+      `[hud/render] shown (panel open=${shown.panelOpen}): drawCalls=${shown.drawCalls} triangles=${shown.triangles}; ` +
+        `${hidden.state}: drawCalls=${hidden.drawCalls} triangles=${hidden.triangles} (${shown.quality})`,
+    );
+    if (shown.state !== 'shown' || !shown.panelOpen) failures.push(`hud/render: shown frame had state ${shown.state}, panel open ${shown.panelOpen}`);
+    if (!hiddenWait.ok || hidden.state !== 'hidden') failures.push(`hud/render: HUD did not hide (state ${hidden.state})`);
+    if (shown.drawCalls !== hidden.drawCalls || shown.triangles !== hidden.triangles) {
+      failures.push(
+        `hud/render: shown ${shown.drawCalls} calls / ${shown.triangles} tris differs from hidden ` +
+          `${hidden.drawCalls} / ${hidden.triangles}`,
+      );
+    }
+    for (const r of [shown, hidden]) {
+      if (r.glError !== 0) failures.push(`hud/render: gl.getError() = 0x${r.glError.toString(16)}`);
+    }
+    checkBudgets('hud/render', 'high', shown);
+  } finally {
+    await page.close();
+  }
+}
+
+/** Requirement 15.7: getContext('webgl2') forced to null shows the Fallback_Message and no #hud. */
+async function runHudFallback() {
+  const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+  watchPage(page, 'hud/fallback');
+  try {
+    await page.addInitScript(() => {
+      const orig = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function getContext(type, ...rest) {
+        return type === 'webgl2' ? null : orig.call(this, type, ...rest);
+      };
+      let contexts = 0;
+      for (const name of ['AudioContext', 'webkitAudioContext']) {
+        const C = window[name];
+        if (typeof C !== 'function') continue;
+        window[name] = class extends C {
+          constructor(...a) {
+            super(...a);
+            contexts++;
+          }
+        };
+      }
+      Object.defineProperty(window, '__fallbackAudioContexts', { get: () => contexts });
+    });
+    await page.goto(url, { waitUntil: 'load' });
+    let ok = true;
+    try {
+      await page.waitForFunction((text) => document.querySelector('#loading')?.textContent?.trim() === text, HUD_FALLBACK_TEXT, {
+        timeout: READY_TIMEOUT_MS,
+      });
+    } catch {
+      ok = false;
+    }
+    // A trusted click must not create an AudioContext on this path (no gesture listener, 9.3).
+    await page.mouse.click(VIEWPORT.width / 2, VIEWPORT.height / 2);
+    await page.waitForTimeout(200);
+    const r = await page.evaluate(() => {
+      const l = document.querySelector('#loading');
+      return {
+        text: l?.textContent?.trim() ?? null,
+        role: l?.getAttribute('role') ?? null,
+        ready: l?.classList.contains('ready') ?? null,
+        hud: document.querySelectorAll('#hud').length,
+        app: typeof window.__app,
+        audioContexts: window.__fallbackAudioContexts,
+      };
+    });
+    console.log(
+      `[hud/fallback] #loading role=${r.role} ready=${r.ready} text="${r.text}" #hud=${r.hud} __app=${r.app} ` +
+        `audioContexts after a click=${r.audioContexts}`,
+    );
+    if (!ok || r.text !== HUD_FALLBACK_TEXT) failures.push(`hud/fallback: #loading text is "${r.text}"`);
+    if (r.role !== 'status') failures.push(`hud/fallback: #loading role=${r.role}`);
+    if (r.ready !== false) failures.push('hud/fallback: #loading has the class ready');
+    if (r.hud !== 0) failures.push(`hud/fallback: ${r.hud} #hud element(s) exist without WebGL 2`);
+    if (r.audioContexts !== 0) failures.push(`hud/fallback: ${r.audioContexts} AudioContext(s) created without WebGL 2`);
+  } finally {
+    await page.close();
+  }
+}
+
 const html = readFileSync(DIST_HTML);
 const server = createServer((req, res) => {
   const path = (req.url ?? '').split('?')[0]; // the spec 06 preview uses ?time=&weather=
@@ -1826,6 +2197,9 @@ try {
     // boot exposure at the Window_View (Requirement 17.4) is the glide/reduced check above.
     await runEnvironmentPresets();
     await runEnvironmentTransition();
+    // Spec 07: the HUD on a fresh page (trusted keys and mouse), then the WebGL 2 fallback page.
+    await runHudChecks();
+    await runHudFallback();
     exitCode = failures.length === 0 ? 0 : 1;
   }
 } catch (err) {

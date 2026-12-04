@@ -839,6 +839,8 @@ export interface SoundscapeState {
   readonly status: SoundscapeStatus;
   readonly muted: boolean;
   readonly levels: LayerLevels;
+  /** Master_Level in [0, 1], default 1 (spec 07 Requirement 7.5). */
+  readonly master: number;
   /** 0 while locked (Requirement 9.4). */
   readonly sampleRate: number;
 }
@@ -851,6 +853,14 @@ export interface SoundscapeApi {
   setMuted(muted: boolean): void;
   setLayerLevel(layer: SoundLayer, level: number): void;
   getLayerLevels(): LayerLevels;
+  /**
+   * Sets the Master_Level in [0, 1] (spec 07 Requirements 7.5 to 7.7), clamped with `clampLevel`.
+   * Non-finite or unchanged values are ignored. Recorded while locked and applied at unlock;
+   * while unlocked the master gain glides with RAMP_TAU.
+   */
+  setMasterLevel(level: number): void;
+  /** The current Master_Level; 1 by default. */
+  getMasterLevel(): number;
   /**
    * Sets the Bird_Activity (spec 04b Requirement 4). Invalid or unchanged values are ignored.
    * While locked the value is recorded and used when the bird scheduler starts; while unlocked
@@ -1019,6 +1029,8 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
 
   const levels: Record<SoundLayer, number> = { ...DEFAULT_LEVELS };
   let muted = false;
+  /** Master_Level (spec 07 Requirement 7.5); recorded even while locked (7.6). */
+  let masterLevel = 1;
   let ctx: AudioContext | null = null;
   let graph: AudioGraph | null = null;
   let starting = false;
@@ -1083,6 +1095,7 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
       status: computeStatus(),
       muted,
       levels: Object.freeze({ wind: levels.wind, creek: levels.creek, birds: levels.birds }),
+      master: masterLevel,
       sampleRate: ctx ? ctx.sampleRate : 0,
     });
   }
@@ -1091,6 +1104,7 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
     return (
       a.status === b.status &&
       a.muted === b.muted &&
+      a.master === b.master &&
       a.sampleRate === b.sampleRate &&
       a.levels.wind === b.levels.wind &&
       a.levels.creek === b.levels.creek &&
@@ -1123,10 +1137,11 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
    * proximity factor), each capped at the env-aware full-level mix. Every capped gain is at most
    * its `fullMix` field, so the worst case stays <= worstCaseAmplitude(fullMix) <= 0.85 for any
    * duck, including the wind breathe above 1 (spec 06 Requirement 13.5). With the default env
-   * the wind, creek and bird targets equal spec 04's and rain and crickets are 0.
+   * the wind, creek and bird targets equal spec 04's and rain and crickets are 0. The master is
+   * the clamped Master_Level (spec 07 H8), so `fl(m * S) <= S` keeps the ceiling.
    */
   function layerTargets(): SafeMix {
-    const mix = computeSafeMix(levels, false, envAudio);
+    const mix = computeSafeMix(levels, false, envAudio, masterLevel);
     return {
       master: muted ? 0 : mix.master,
       wind: capGain(mix.wind * nonNegFactor(duck.wind), fullMix.wind),
@@ -1514,6 +1529,23 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
   }
 
   /**
+   * Master_Level (spec 07 Requirements 7.5 to 7.7). Locked: recorded, and layerTargets uses it
+   * when the graph is built at unlock. Unlocked: applyMix glides the master with RAMP_TAU.
+   */
+  function setMasterLevel(level: number): void {
+    if (disposed || typeof level !== 'number' || !Number.isFinite(level)) return;
+    const v = clampLevel(level);
+    if (v === masterLevel) return;
+    masterLevel = v;
+    applyMix();
+    emit();
+  }
+
+  function getMasterLevel(): number {
+    return masterLevel;
+  }
+
+  /**
    * Bird activity (spec 04b Requirements 4.3 to 4.7, design N7). No gain changes, so no ramp.
    * While unlocked, the remaining plan is replaced by a chunk starting at
    * max(currentTime, birdBusyUntil + BIRD_EVENT_GAP_S); events already handed to the engine
@@ -1623,6 +1655,8 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
     setMuted,
     setLayerLevel,
     getLayerLevels,
+    setMasterLevel,
+    getMasterLevel,
     setBirdActivity,
     getBirdActivity,
     setEnvironmentAudio,

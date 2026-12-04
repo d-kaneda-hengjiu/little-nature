@@ -625,11 +625,19 @@ function clampEnv01(v: number, fallback: number): number {
  * `DEFAULT_ENV_AUDIO` every extra factor is exactly 1 (or the share exactly 0), so wind, creek
  * and birds equal the spec 04 values bit for bit and rain = crickets = 0. The ulp guard scales
  * all five layer gains together.
+ *
+ * Master volume (spec 07, H8, Requirements 7.8-7.10). The layer gains above are solved with
+ * master = 1, including the ulp guard, so their guarded worst case S satisfies S <= 0.85. The
+ * returned master is then `m = clampLevel(masterLevel)` (NaN maps to 0). Since 0 <= m <= 1 and
+ * IEEE rounding is monotone, `worstCaseAmplitude = fl(m * S) <= fl(1 * S) = S <= 0.85` without
+ * re-running the guard. At `masterLevel = 1` (the default) `clampLevel(1) = 1`, so the result is
+ * bit-identical to the 3-argument call. Muted still returns all zeros.
  */
 export function computeSafeMix(
   levels: LayerLevels,
   muted: boolean,
   env: EnvAudio = DEFAULT_ENV_AUDIO,
+  masterLevel = 1,
 ): SafeMix {
   if (muted) return SILENT_MIX;
   const r = clampEnv01(env.rain, 0);
@@ -660,7 +668,8 @@ export function computeSafeMix(
       k = 1 - Number.EPSILON * 4; // later passes only nudge by a few ulps
     }
   }
-  return { master, wind, creek, birds, rain, crickets };
+  // fl(m * S) <= S for m in [0, 1], so the guarded bound survives the user master level.
+  return { master: clampLevel(masterLevel), wind, creek, birds, rain, crickets };
 }
 
 // ---- Ramp helpers (Requirements 7.1, 7.2) ----

@@ -11,7 +11,7 @@
 //      before any page code runs and counts constructions. After #loading.ready and a settle
 //      delay, the count must be 0 and no console warning/error may have fired.
 //   2. Built page, after a gesture (13.3, end to end): a trusted Playwright click reaches
-//      main.ts's one-shot gesture listeners, which call soundscape.unlock(). The wrapped context
+//      the HUD's trusted-gesture listeners (src/ui/hud.ts), which call soundscape.unlock(). The wrapped context
 //      must be the only one, reach state 'running', and have started its looped sources.
 //      The same init script also counts source-node start() calls on the wrapped contexts.
 //   3. Soundscape module page (13.3 via the real API, and 13.4): src/audio/soundscape.ts,
@@ -30,6 +30,15 @@
 //      and cricket buffers are attached from a setTimeout(0) task; rendering starts only after
 //      that task ran and both sources exist. The wind filter bases are set to
 //      windCutoffBase(1), as the live applyWindFilterBase does before the sources start.
+//      Spec 07 (Requirement 15.9) renders the same worst-case full mix at Master_Level 1, 0.5
+//      and 0 (computeSafeMix's fourth argument): each peak <= 0.87 with no NaN/Infinity, the
+//      0.5 render non-silent and neither its peak nor its RMS above the 1 render's, and the
+//      0 render's peak <= 1e-6.
+//   Spec 07 (Requirements 8.4 and 15.8) adds the Audio_Hint to parts 1 and 2: before the
+//   gesture, after the Hint_Delay and a button-less mouse move that reveals the HUD (the boot
+//   reveal may already have ended), `#hud-audio` must be shown while 0 contexts exist; after the
+//   trusted canvas click it must be hidden. A fresh page where only the hint's "Play sound"
+//   button is clicked must reach exactly 1 context in state 'running'.
 //   4. Bird spectral check (spec 04b, Requirement 8.2), in Node on a mono downmix of the bird
 //      solo: 1024-point Hann FFT frames, hop 512; enough voiced frames, a wide p10-p90 spread
 //      of the dominant frequency, and enough adjacent voiced frames whose dominant bin moves.
@@ -73,6 +82,16 @@ const BIRD_PLAN_HORIZON_S = 600;
  * sliders 1. The bird events stay `day` (the densest plan), a louder case than the live night plan.
  */
 const WORST_ENV = { rain: 1, night: 1, windStrength: 1 };
+/** Spec 07 Master_Level renders of the worst-case full mix (Requirement 15.9). */
+const MASTER_LEVELS = [1, 0.5, 0];
+/** The Master_Level 0 render counts as silent at or below this peak. */
+const MASTER_ZERO_PEAK = 1e-6;
+
+/** Spec 07 Hint_Delay (src/math/hudMath.ts HINT_DELAY_MS) and the wait for the hint after it. */
+const HINT_DELAY_MS = 1200;
+const HINT_TIMEOUT_MS = HINT_DELAY_MS + 2000;
+/** Button-less mouse move that reveals the HUD (> the 8 px Reveal_Move), away from the HUD. */
+const REVEAL_MOVE = { from: [720, 60], to: [744, 60] };
 
 const ALLOWED_NOTE = /GPU stall due to ReadPixels/;
 const VIEWPORT = { width: 960, height: 540 };
@@ -185,6 +204,46 @@ function watchPage(page, label, baseUrl, consoleLog) {
 }
 
 const fmt = (v) => (typeof v === 'number' ? v.toFixed(5) : String(v));
+
+/** Audio_Hint and HUD state on the built page: the hint counts as shown only while the HUD is shown. */
+function readHint(page) {
+  return page.evaluate(() => {
+    const hud = document.getElementById('hud');
+    const hint = document.getElementById('hud-audio');
+    const hudState = hud ? hud.dataset.state ?? 'none' : 'none';
+    const hintHidden = hint ? hint.hidden : true;
+    return {
+      hudState,
+      hintExists: hint !== null,
+      hintHidden,
+      hintShown: hint !== null && !hintHidden && hudState === 'shown',
+      constructed: window.__audioProbe.constructed,
+    };
+  });
+}
+
+/**
+ * Reveals the HUD with a button-less mouse move (pointermove with buttons 0, which is no
+ * gesture), then waits until the Audio_Hint is shown. Returns the final hint state.
+ */
+async function revealAndWaitForHint(page) {
+  await page.mouse.move(REVEAL_MOVE.from[0], REVEAL_MOVE.from[1]);
+  await page.mouse.move(REVEAL_MOVE.to[0], REVEAL_MOVE.to[1], { steps: 4 });
+  try {
+    await page.waitForFunction(
+      () => {
+        const hud = document.getElementById('hud');
+        const hint = document.getElementById('hud-audio');
+        return hud !== null && hud.dataset.state === 'shown' && hint !== null && !hint.hidden;
+      },
+      undefined,
+      { timeout: HINT_TIMEOUT_MS, polling: 50 },
+    );
+  } catch {
+    // Reported by the caller from the returned state.
+  }
+  return readHint(page);
+}
 
 // ---------------------------------------------------------------------------
 // Bird spectral sanity check (spec 04b, Requirement 8.2), run in Node on the solo-birds render
@@ -365,8 +424,24 @@ async function checkBuiltPage(browser, url) {
   if (before.constructed !== 0) failures.push(`pre-gesture: ${before.constructed} AudioContext(s) exist before any gesture`);
   for (const m of consoleLog) failures.push(`pre-gesture: ${m}`);
 
-  // 13.3 end to end: a trusted click reaches main.ts's one-shot unlock listeners.
-  await page.mouse.click(VIEWPORT.width / 2, VIEWPORT.height / 2);
+  // Spec 07 (8.4, 15.8): the Hint_Delay has passed (settle >= 1,200 ms); a button-less move
+  // reveals the HUD, the Audio_Hint shows, and still no context exists (a move is no gesture).
+  const hint = await revealAndWaitForHint(page);
+  console.log(
+    `[pre-gesture/hint] #hud data-state=${hint.hudState} #hud-audio shown=${hint.hintShown} ` +
+      `AudioContext constructions=${hint.constructed}`,
+  );
+  if (!hint.hintExists) failures.push('pre-gesture/hint: #hud-audio is missing');
+  else if (!hint.hintShown) {
+    failures.push(`pre-gesture/hint: #hud-audio not shown after the Hint_Delay (hud=${hint.hudState}, hidden=${hint.hintHidden})`);
+  }
+  if (hint.constructed !== 0) failures.push(`pre-gesture/hint: ${hint.constructed} AudioContext(s) after a mouse move`);
+
+  // 13.3 end to end: a trusted click on the canvas reaches the HUD's trusted-gesture unlock listeners.
+  const center = { x: VIEWPORT.width / 2, y: VIEWPORT.height / 2 };
+  const target = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName ?? 'none', center);
+  if (target !== 'CANVAS') failures.push(`gesture/page: the click point hits <${target}>, not the canvas`);
+  await page.mouse.click(center.x, center.y);
   let live = null;
   try {
     await page.waitForFunction(
@@ -403,7 +478,93 @@ async function checkBuiltPage(browser, url) {
   if (!(live.starts >= MIN_STARTED_SOURCES)) {
     failures.push(`gesture/page: only ${live.starts} sources started (expected >= ${MIN_STARTED_SOURCES})`);
   }
+  // Spec 07 (15.8): the Audio_Hint is hidden once the sound runs (the click also revealed the HUD).
+  const after = await readHint(page);
+  console.log(`[gesture/hint] #hud data-state=${after.hudState} #hud-audio hidden=${after.hintHidden}`);
+  if (!after.hintHidden) failures.push('gesture/hint: #hud-audio is still shown after the unlock');
   for (const m of consoleLog.slice(warningsBefore)) failures.push(`gesture/page: ${m}`);
+  await page.close();
+}
+
+// ---------------------------------------------------------------------------
+// Spec 07: a fresh built page unlocked only by the Audio_Hint "Play sound" button (15.8)
+// ---------------------------------------------------------------------------
+
+async function checkPlayButton(browser, url) {
+  const consoleLog = [];
+  const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+  watchPage(page, '[play-button]', url, consoleLog);
+  await page.addInitScript(audioProbeInit);
+  // Registered before any page script, so it runs before the HUD's window capture listener.
+  await page.addInitScript(() => {
+    const targets = [];
+    Object.defineProperty(window, '__pointerDownTargets', { value: targets });
+    window.addEventListener(
+      'pointerdown',
+      (e) => targets.push(e.target instanceof Element ? e.target.id || e.target.tagName : String(e.target)),
+      { capture: true, passive: true },
+    );
+  });
+  await page.goto(url, { waitUntil: 'load' });
+  await page.waitForSelector('#loading.ready', { state: 'attached', timeout: READY_TIMEOUT_MS });
+  await page.waitForTimeout(PRE_GESTURE_SETTLE_MS);
+  const hint = await revealAndWaitForHint(page);
+  if (!hint.hintShown) {
+    failures.push(`play-button: #hud-audio not shown before the click (hud=${hint.hudState}, hidden=${hint.hintHidden})`);
+  }
+  if (hint.constructed !== 0) failures.push(`play-button: ${hint.constructed} AudioContext(s) before the click`);
+  // Rest the pointer on the button first, as a user would: a button-less move (no gesture) that
+  // reveals the HUD and starts a Hold, so the boot reveal or idle timeout cannot hide the hint
+  // between Playwright's hit test and the click.
+  const box = await page.locator('#hud-audio-play').boundingBox();
+  if (box) {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
+    await page.waitForTimeout(100);
+  }
+  const held = await readHint(page);
+  if (!held.hintShown) failures.push(`play-button: #hud-audio not shown with the pointer on it (hud=${held.hudState})`);
+  if (held.constructed !== 0) failures.push(`play-button: ${held.constructed} AudioContext(s) after mouse moves`);
+  // The only gesture on this page: a trusted click on the "Play sound" button. A raw mouse click
+  // is used instead of page.click(): the HUD's window pointerdown listener already unlocks on the
+  // press, so the hint hides before pointerup and Playwright's hit-target check would retry
+  // against the canvas. The init script records the pointerdown target to prove the button got it.
+  if (box) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  else failures.push('play-button: #hud-audio-play has no bounding box');
+  try {
+    await page.waitForFunction(
+      () => {
+        const p = window.__audioProbe;
+        return p.contexts.length === 1 && p.contexts[0].state === 'running';
+      },
+      undefined,
+      { timeout: RUNNING_TIMEOUT_MS, polling: 50 },
+    );
+  } catch {
+    // Reported below from the probe values.
+  }
+  await page.waitForTimeout(300);
+  const res = await page.evaluate(() => {
+    const p = window.__audioProbe;
+    const c = p.contexts[0];
+    const h = document.getElementById('hud-audio');
+    return {
+      constructed: p.constructed,
+      state: c ? c.state : 'none',
+      hintHidden: h ? h.hidden : true,
+      downTargets: window.__pointerDownTargets.slice(),
+    };
+  });
+  console.log(
+    `[play-button] pointerdown targets=${res.downTargets.join(',') || 'none'} constructions=${res.constructed} ` +
+      `ctx.state=${res.state} #hud-audio hidden=${res.hintHidden}`,
+  );
+  if (res.downTargets.length !== 1 || res.downTargets[0] !== 'hud-audio-play') {
+    failures.push(`play-button: expected one pointerdown on #hud-audio-play, got [${res.downTargets.join(', ')}]`);
+  }
+  if (res.constructed !== 1) failures.push(`play-button: expected 1 AudioContext, got ${res.constructed}`);
+  if (res.state !== 'running') failures.push(`play-button: AudioContext state is '${res.state}', not 'running'`);
+  if (!res.hintHidden) failures.push('play-button: #hud-audio is still shown after the unlock');
+  for (const m of consoleLog) failures.push(`play-button: ${m}`);
   await page.close();
 }
 
@@ -453,15 +614,16 @@ async function checkModule(browser, url, bundleCode) {
 
   // 13.4: offline renders of the shared graph builder.
   const renders = await page.evaluate(
-    async ({ seconds, sampleRate, seed, activity, horizon, worstEnv }) => {
+    async ({ seconds, sampleRate, seed, activity, horizon, worstEnv, masterLevels }) => {
       const A = window.__lnAudio;
       const sliders = { wind: 1, creek: 1, birds: 1 };
       const full = A.computeSafeMix(sliders, false);
-      const env = A.computeSafeMix(sliders, false, {
+      const envAudio = {
         windFactor: A.windLevelFactor(worstEnv.windStrength),
         rain: worstEnv.rain,
         night: worstEnv.night,
-      });
+      };
+      const env = A.computeSafeMix(sliders, false, envAudio);
       const silent = { master: env.master, wind: 0, creek: 0, birds: 0, rain: 0, crickets: 0 };
       const cases = [
         { name: 'full-mix', mix: full, birds: true },
@@ -472,6 +634,14 @@ async function checkModule(browser, url, bundleCode) {
         { name: 'env-full-mix', mix: env, birds: true, env: true },
         { name: 'solo-rain', mix: { ...silent, rain: env.rain }, birds: false, env: true },
         { name: 'solo-crickets', mix: { ...silent, crickets: env.crickets }, birds: false, env: true },
+        // Spec 07 Master_Level renders of the worst-case full mix (Requirement 15.9).
+        ...masterLevels.map((m) => ({
+          name: `env-master-${m}`,
+          master: m,
+          mix: A.computeSafeMix(sliders, false, envAudio, m),
+          birds: true,
+          env: true,
+        })),
       ];
       const out = [];
       for (const c of cases) {
@@ -542,6 +712,8 @@ async function checkModule(browser, url, bundleCode) {
         }
         out.push({
           name: c.name,
+          masterLevel: c.master ?? null,
+          master: c.mix.master,
           mono,
           solo: c.name.startsWith('solo-'),
           envAttached,
@@ -565,6 +737,7 @@ async function checkModule(browser, url, bundleCode) {
       activity: BIRD_ACTIVITY,
       horizon: BIRD_PLAN_HORIZON_S,
       worstEnv: WORST_ENV,
+      masterLevels: MASTER_LEVELS,
     },
   );
   const peakLimit = MASTER_CEILING + PEAK_MARGIN;
@@ -574,6 +747,7 @@ async function checkModule(browser, url, bundleCode) {
     console.log(
       `[offline/${r.name}] ${r.duration.toFixed(2)} s @ ${r.sampleRate} Hz peak=${fmt(r.peak)} (${peakDb.toFixed(1)} dBFS) ` +
         `rms=${fmt(r.rms)} (${rmsDb.toFixed(1)} dBFS) NaN/Inf=${r.nonFinite}` +
+        (r.masterLevel !== null ? ` Master_Level=${r.masterLevel} master gain=${fmt(r.master)}` : '') +
         (r.events > 0 ? ` birdEvents=${r.events} birdSongs=${r.songs}` : '') +
         (r.gains
           ? ` env(rain=${WORST_ENV.rain} night=${WORST_ENV.night} wind=${WORST_ENV.windStrength}) ` +
@@ -592,6 +766,29 @@ async function checkModule(browser, url, bundleCode) {
       console.log(`[spectral/${r.name}] ${formatSpectral(s)}`);
       for (const f of spectralFailures(s)) failures.push(`spectral/${r.name}: ${f}`);
       spectralSelfTest(r.sampleRate, r.duration, r.rms);
+    }
+  }
+  // Spec 07 (15.9): Master_Level ordering and silence. Same seed and graph, so only the master differs.
+  const byLevel = new Map(renders.filter((r) => r.masterLevel !== null).map((r) => [r.masterLevel, r]));
+  const m1 = byLevel.get(1);
+  const mHalf = byLevel.get(0.5);
+  const m0 = byLevel.get(0);
+  if (!m1 || !mHalf || !m0) {
+    failures.push('offline/master: a Master_Level render is missing');
+  } else {
+    console.log(
+      `[offline/master] peak 1=${fmt(m1.peak)} 0.5=${fmt(mHalf.peak)} 0=${m0.peak.toExponential(2)} ` +
+        `rms 1=${fmt(m1.rms)} 0.5=${fmt(mHalf.rms)} 0=${m0.rms.toExponential(2)}`,
+    );
+    if (!(mHalf.rms > MIN_SOLO_RMS)) failures.push(`offline/master: the Master_Level 0.5 render is silent (rms ${mHalf.rms})`);
+    if (!(mHalf.peak <= m1.peak)) {
+      failures.push(`offline/master: Master_Level 0.5 peak ${mHalf.peak} is above the Master_Level 1 peak ${m1.peak}`);
+    }
+    if (!(mHalf.rms <= m1.rms)) {
+      failures.push(`offline/master: Master_Level 0.5 rms ${mHalf.rms} is above the Master_Level 1 rms ${m1.rms}`);
+    }
+    if (!(m0.peak <= MASTER_ZERO_PEAK)) {
+      failures.push(`offline/master: Master_Level 0 peak ${m0.peak} exceeds ${MASTER_ZERO_PEAK}`);
     }
   }
   for (const m of consoleLog) failures.push(`module: ${m}`);
@@ -616,6 +813,7 @@ try {
   const bundleCode = await bundleSoundscape();
   console.log(`[bundle] soundscape + audioMath + birdSong IIFE: ${bundleCode.length} bytes`);
   await checkBuiltPage(browser, url);
+  await checkPlayButton(browser, url);
   await checkModule(browser, url, bundleCode);
 } catch (err) {
   failures.push(`script error: ${err instanceof Error ? err.stack || err.message : String(err)}`);

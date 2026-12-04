@@ -951,13 +951,15 @@ describe('createSoundscape lifecycle', () => {
     expect(s.sampleRate).toBe(0);
     expect(s.muted).toBe(false);
     expect(s.levels).toEqual(DEFAULT_LEVELS);
+    expect(s.master).toBe(1);
+    expect(ss.getMasterLevel()).toBe(1);
     ss.dispose();
   });
 
   it('exposes the Soundscape_API (9.1)', () => {
     const ss = createSoundscape({ audioContextCtor: Ctor, visibility: null });
     for (const k of [
-      'getState', 'subscribe', 'unlock', 'setMuted', 'setLayerLevel', 'getLayerLevels',
+      'getState', 'subscribe', 'unlock', 'setMuted', 'setLayerLevel', 'getLayerLevels', 'setMasterLevel', 'getMasterLevel',
       'setBirdActivity', 'getBirdActivity', 'setEnvironmentAudio', 'getEnvironmentAudio', 'update', 'dispose',
     ]) {
       expect(typeof (ss as unknown as Record<string, unknown>)[k]).toBe('function');
@@ -1174,9 +1176,120 @@ describe('createSoundscape lifecycle', () => {
       ss.unlock();
       ss.setMuted(true);
       ss.setLayerLevel('wind', 0.1);
+      ss.setMasterLevel(0.2);
       ss.update(0.016, ON_CREEK);
     }).not.toThrow();
     expect(FakeAudioContext.instances).toHaveLength(1);
+    expect(ss.getState()).toEqual(finalState);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Master level (spec 07 task 2.4)
+// ---------------------------------------------------------------------------
+
+describe('master level (spec 07 7.5 to 7.7)', () => {
+  it('clamps with clampLevel, ignores non-finite values, and reports master in the state (7.5)', () => {
+    const ss = createSoundscape({ audioContextCtor: Ctor, visibility: null });
+    const seen: SoundscapeState[] = [];
+    ss.subscribe((s) => seen.push(s));
+
+    ss.setMasterLevel(5); // clamps to 1 = unchanged: no emit
+    expect(ss.getMasterLevel()).toBe(1);
+    ss.setMasterLevel(-2);
+    expect(ss.getMasterLevel()).toBe(0);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      ss.setMasterLevel(bad);
+      expect(ss.getMasterLevel()).toBe(0);
+    }
+    ss.setMasterLevel(0.4);
+    ss.setMasterLevel(0.4); // unchanged: no emit
+    expect(ss.getMasterLevel()).toBe(0.4);
+    expect(ss.getState().master).toBe(0.4);
+
+    expect(seen.map((s) => s.master)).toEqual([0, 0.4]);
+    expect(seen.every((s) => s.status === 'locked')).toBe(true);
+    expect(FakeAudioContext.instances).toHaveLength(0);
+    ss.dispose();
+  });
+
+  it('records the level while locked and applies it at unlock (7.6)', async () => {
+    const locked = createSoundscape({ audioContextCtor: Ctor, visibility: makeVisibility(false), getPose: () => ON_CREEK, seed: 7 });
+    locked.setMasterLevel(0.5);
+    expect(locked.getState()).toMatchObject({ status: 'locked', master: 0.5 });
+    locked.unlock();
+    await flush();
+    const c = FakeAudioContext.instances.at(-1)!;
+    const { master, windGain } = graphHandles(c);
+    // The graph is built with the master at 0, then glides to the recorded level.
+    expect(master.gain.log.find((call) => call.op === 'value')?.args[0]).toBe(0);
+    expectGlide(master.gain, 0.5, safeRampTau(RAMP_TAU));
+    // The layer gains do not depend on the Master_Level.
+    expect(lastCall(windGain.gain, 'setTargetAtTime')?.args[0]).toBeCloseTo(BASE.wind, 12);
+    expect(locked.getState()).toMatchObject({ status: 'running', master: 0.5 });
+    locked.dispose();
+  });
+
+  it('ramps the master gain with RAMP_TAU = 0.25 s while unlocked and emits the new state (7.7)', async () => {
+    const { ss, ctx } = await unlocked();
+    const { master, windGain, creekGain, birdGain } = graphHandles(ctx);
+    const seen: SoundscapeState[] = [];
+    ss.subscribe((s) => seen.push(s));
+    const layerLogs = () => [windGain, creekGain, birdGain].map((g) => lastCall(g.gain, 'setTargetAtTime')?.args[0]);
+    const layersBefore = layerLogs();
+
+    ctx.currentTime = 2;
+    ss.setMasterLevel(0.3);
+    expect(RAMP_TAU).toBe(0.25);
+    expectGlide(master.gain, 0.3, 0.25);
+    // 95 % of an exponential glide takes about 3 tau = 0.75 s >= 0.5 s.
+    expect(3 * lastCall(master.gain, 'setTargetAtTime')!.args[2]!).toBeGreaterThanOrEqual(0.5);
+    expect(lastCall(master.gain, 'setTargetAtTime')!.args[1]).toBe(2);
+    expect(layerLogs()).toEqual(layersBefore);
+
+    ctx.currentTime = 3;
+    ss.setMasterLevel(7);
+    expectGlide(master.gain, 1, 0.25);
+
+    expect(seen.map((s) => [s.status, s.master])).toEqual([['running', 0.3], ['running', 1]]);
+    expect(stepJumps(ctx)).toEqual([]);
+    ss.dispose();
+  });
+
+  it('keeps the master at 0 while muted for any level and restores the level on unmute (7.5, 7.8)', async () => {
+    const { ss, ctx } = await unlocked();
+    const { master } = graphHandles(ctx);
+
+    ctx.currentTime = 1;
+    ss.setMasterLevel(0.6);
+    expectGlide(master.gain, 0.6, 0.25);
+    ss.setMuted(true);
+    expectGlide(master.gain, 0, 0.25);
+
+    ctx.currentTime = 2;
+    const mark = master.gain.log.length;
+    ss.setMasterLevel(0.2);
+    expect(ss.getState()).toMatchObject({ status: 'muted', muted: true, master: 0.2 });
+    const targets = master.gain.log.slice(mark).filter((c) => c.op === 'setTargetAtTime').map((c) => c.args[0]);
+    expect(targets.every((v) => v === 0)).toBe(true);
+
+    ctx.currentTime = 3;
+    ss.setMuted(false);
+    expectGlide(master.gain, 0.2, 0.25);
+    expect(stepJumps(ctx)).toEqual([]);
+    ss.dispose();
+
+    // Muted while locked: the graph built at unlock keeps the master at 0.
+    const locked = createSoundscape({ audioContextCtor: Ctor, visibility: makeVisibility(false), getPose: () => ON_CREEK, seed: 7 });
+    locked.setMasterLevel(0.8);
+    locked.setMuted(true);
+    locked.unlock();
+    await flush();
+    const c = FakeAudioContext.instances.at(-1)!;
+    const m = graphHandles(c).master;
+    expect(m.gain.log.filter((call) => call.op === 'setTargetAtTime').every((call) => call.args[0] === 0)).toBe(true);
+    expect(locked.getState()).toMatchObject({ status: 'muted', master: 0.8 });
+    locked.dispose();
   });
 });
 
