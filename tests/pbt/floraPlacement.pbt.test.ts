@@ -197,7 +197,7 @@ describe('flora placement: instance data is finite, in range and shader-compatib
 
         for (const t of placeTreeline(seed)) {
           if (!instanceFinite(t) || !colorIn01(t)) return false;
-          if (t.sx !== t.sz || !inRange(t.sx, 3.0, 5.0) || !inRange(t.sy, 8, 14)) return false;
+          if (t.sx !== t.sz || !inRange(t.sx, 6.0, 9.0) || !inRange(t.sy, 6.0, 10.0)) return false;
         }
 
         for (const f of placeWildflowers(trees, seed)) {

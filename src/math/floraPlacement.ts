@@ -159,7 +159,7 @@ export const MAX_SINK = Object.freeze({
   pebble: 0.06,
   shrub: 0.35, // footprint rule; minimum sink 0.05
   tree: 0.6, // flare rule; minimum sink 0.10
-  treeline: 2.4, // footprint rule; minimum sink 0.30
+  treeline: 4.3, // footprint rule; minimum sink 0.30. Bound: max slope 0.441 x max footprint 9 + 0.30 = 4.27
 } as const);
 
 /** Minimum sinks applied by the footprint rules (tree, treeline, shrub). */
@@ -167,13 +167,20 @@ const MIN_SINK = Object.freeze({ tree: 0.1, treeline: 0.3, shrub: 0.05 } as cons
 
 export const PEBBLE_MAX_D = 1.8; // distanceToCreek of every pebble (inside WATER_HALF_WIDTH 2.2)
 export const PEBBLE_TOP_MAX = WATER_Y - 0.045; // top below the lowest ripple trough
-export const TREELINE_FOG_TINT = 0.55; // minimum mix fraction toward the fog color (far silhouettes)
-export const TREELINE_FOG_TINT_NEAR = 0.3; // extra fog mix added for the nearest silhouettes (max 0.85)
+export const TREELINE_FOG_TINT = 0.35; // minimum mix fraction toward the fog color (far silhouettes)
+export const TREELINE_FOG_TINT_NEAR = 0.25; // extra fog mix added for the nearest silhouettes (max 0.85)
 /**
  * Minimum treeline corridor gap, measured from the footprint EDGE: corridorDistance(x, z) - sx >= 20.
  * It supersedes CORRIDOR_CLEARANCE.treeline (6 + sx), which it strictly implies.
  */
 export const TREELINE_MIN_GAP = 20;
+/**
+ * Silhouette footprint radius and height ranges. Wider than tall and overlapping along the ring
+ * (perimeter spacing ~10 units for 90 instances), so the distant forest reads as one continuous,
+ * uneven band instead of separate egg-shaped blobs.
+ */
+export const TREELINE_FOOTPRINT: readonly [number, number] = Object.freeze([6.0, 9.0]) as readonly [number, number];
+export const TREELINE_HEIGHT: readonly [number, number] = Object.freeze([6.0, 10.0]) as readonly [number, number];
 export const TREELINE_OUTER_RHO = 116; // ring a near candidate is pushed to (outer edge of [104, 116])
 export const TREELINE_HAZE_NEAR = 20; // gap at or below which the fog mix is maximal
 export const TREELINE_HAZE_FAR = 70; // gap at or beyond which the fog mix is TREELINE_FOG_TINT
@@ -1009,8 +1016,8 @@ export function placeTreeline(seed: number = SEEDS.treeline): readonly Instance[
       const a = attempt++;
       const p = (a + 0.5 + 0.8 * (r() - 0.5)) / n;
       const rho = lerp(104, 116, r());
-      const sx = lerp(3.0, 5.0, r());
-      const sy = lerp(8, 14, r());
+      const sx = lerp(TREELINE_FOOTPRINT[0], TREELINE_FOOTPRINT[1], r());
+      const sy = lerp(TREELINE_HEIGHT[0], TREELINE_HEIGHT[1], r());
       const yaw = TAU * r();
       const uc = r();
       let [x, z] = squareRingPoint(p, rho);

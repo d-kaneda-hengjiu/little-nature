@@ -155,9 +155,14 @@ looks like flat cut-outs where the path turns near it.
    (20) plus its footprint radius, pushing a near candidate to the outer ring and rejecting it if it
    still violates the gap.
 2. THE System SHALL pre-mix every treeline silhouette color toward the fog color by a fraction in
-   the range 0.55 to 0.85 that is non-increasing in the silhouette's corridor gap.
+   the range 0.35 to 0.6 that is non-increasing in the silhouette's corridor gap (lowered from
+   0.55 to 0.85 after visual review: the paler mix made silhouettes read as ghostly blobs).
 3. THE System SHALL keep every treeline silhouette on the Chebyshev ring with radius in the range
    104 to 116.
+4. THE System SHALL shape every treeline silhouette wider than it is tall, with footprint radius
+   in 6 to 9 and height in 6 to 10, so neighbouring silhouettes (about 10 units apart along the
+   ring) overlap into one continuous forest band, and SHALL sink each base by at most 4.3 below
+   `terrainH` (maximum slope 0.441 times footprint 9, plus 0.30).
 
 ### Requirement 7: Manual camera motion bounds
 

@@ -38,7 +38,7 @@ const sunkBy = (it: Instance, sink: number): boolean => Math.abs(it.y - (terrain
 describe('flora land exclusion and grounding properties', () => {
   it('exported clearances and max sinks match the design', () => {
     expect(CLEARANCE).toMatchObject({ tree: 2.0, treeline: 1.0, grass: 2.4, wildflower: 2.8, rock: 0.4 });
-    expect(MAX_SINK).toMatchObject({ grass: 0.04, wildflower: 0.03, rock: 0.15, pebble: 0.06, tree: 0.6, treeline: 2.4 });
+    expect(MAX_SINK).toMatchObject({ grass: 0.04, wildflower: 0.03, rock: 0.15, pebble: 0.06, tree: 0.6, treeline: 4.3 });
   });
 
   /**
@@ -84,7 +84,7 @@ describe('flora land exclusion and grounding properties', () => {
    * Feature: 02-procedural-flora-fauna, Property 7: Grounded instances sit on the terrain
    * For any seed, every Grounded_Instance has terrainH(x, z) - Max_Sink(kind) <= y <= terrainH(x, z).
    * Sink table: rock min(0.15, 0.35 sy), pebble 0.3 sy, tree base in [terrainH - 0.6,
-   * terrainH - 0.10], treeline base in [terrainH - 2.4, terrainH - 0.30]. (Grass 0.04 and
+   * terrainH - 0.10], treeline base in [terrainH - 4.3, terrainH - 0.30]. (Grass 0.04 and
    * wildflower 0.03 are asserted by spec 05 Property 2 in floraBand.pbt.test.ts.)
    * **Validates: Requirements 3.2**
    */

@@ -195,15 +195,15 @@ describe('treeline properties', () => {
     expect(TREELINE_MIN_GAP).toBe(20);
     expect(TREELINE_OUTER_RHO).toBe(116);
     expect(COUNTS.treeline).toBe(90);
-    expect(treelineFogMix(0)).toBeCloseTo(0.85, 12);
-    expect(treelineFogMix(20)).toBeCloseTo(0.85, 12);
-    expect(treelineFogMix(70)).toBeCloseTo(0.55, 12);
-    expect(treelineFogMix(500)).toBeCloseTo(0.55, 12);
+    expect(treelineFogMix(0)).toBeCloseTo(0.6, 12);
+    expect(treelineFogMix(20)).toBeCloseTo(0.6, 12);
+    expect(treelineFogMix(70)).toBeCloseTo(0.35, 12);
+    expect(treelineFogMix(500)).toBeCloseTo(0.35, 12);
   });
 
   /**
    * Feature: 05-loop-coverage-and-manual-camera, Property 6: The treeline stays clear of the corridor and hazes with distance
-   * The fog-mix fraction is in [0.55, 0.85] and non-increasing in the corridor gap.
+   * The fog-mix fraction is in [0.35, 0.6] and non-increasing in the corridor gap.
    * **Validates: Requirements 6.2**
    */
   it('Property 6: The treeline stays clear of the corridor and hazes with distance (fog-mix curve)', () => {
@@ -213,7 +213,7 @@ describe('treeline properties', () => {
         const [lo, hi] = a <= b ? [a, b] : [b, a];
         const mLo = treelineFogMix(lo);
         const mHi = treelineFogMix(hi);
-        return mLo >= 0.55 - EPS && mLo <= 0.85 + EPS && mHi >= 0.55 - EPS && mHi <= 0.85 + EPS && mHi <= mLo + EPS;
+        return mLo >= 0.35 - EPS && mLo <= 0.6 + EPS && mHi >= 0.35 - EPS && mHi <= 0.6 + EPS && mHi <= mLo + EPS;
       }),
       { numRuns: 500 },
     );
@@ -225,10 +225,10 @@ describe('treeline properties', () => {
    * (gap measured from the footprint edge), lies on the square ring with Chebyshev radius in
    * [104, 116], is land-allowed with its footprint, is grounded at footprintMinHeight - 0.30, and has
    * color = k * mix(SAGE_FAR[i % 3], FOG, treelineFogMix(gap)) with brightness k in [0.94, 1.06], so the
-   * fog mix is in [0.55, 0.85] and larger for nearer silhouettes.
+   * fog mix is in [0.35, 0.6] and larger for nearer silhouettes.
    * Design discrepancy: the design notes quote a ~18.3 deg maximum angular gap and a ~0.64 minimum haze
    * blend. Neither is reproducible (the default seed measures ~21.8 deg, and the formula yields exactly
-   * 0.55 for any gap >= 70), and neither is a requirement, so they are not asserted here.
+   * 0.35 for any gap >= 70), and neither is a requirement, so they are not asserted here.
    * **Validates: Requirements 6.1, 6.2, 6.3**
    */
   it('Property 6: The treeline stays clear of the corridor and hazes with distance (placement)', () => {
@@ -249,7 +249,7 @@ describe('treeline properties', () => {
           if (it.pitch !== 0 || it.roll !== 0 || it.sx !== it.sz) throw new Error(`${tag} not yaw-only / round`);
           // Color decomposition: the same brightness factor on all channels of the expected fog mix.
           const t = treelineFogMix(gap);
-          if (!(t >= 0.55 - EPS && t <= 0.85 + EPS)) throw new Error(`${tag} fog mix ${t}`);
+          if (!(t >= 0.35 - EPS && t <= 0.6 + EPS)) throw new Error(`${tag} fog mix ${t}`);
           const sage = SAGE_FAR[i % 3]!;
           const k = [0, 1, 2].map((ch) => it.color[ch]! / lerp(sage[ch]!, FOG[ch]!, t));
           if (!k.every((v) => v >= 0.94 - 1e-9 && v <= 1.06 + 1e-9)) throw new Error(`${tag} brightness ${k}`);
