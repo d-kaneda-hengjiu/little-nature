@@ -43,8 +43,8 @@ const DOWNGRADE_SETTLE_S = 0.5;
 
 /**
  * Experience_API of the ambient rig, set once boot() has created the rig (null before that,
- * or when WebGL 2 is unavailable). Deliberately not on `window.__app`. Specs 04 and 05 should
- * receive this handle from boot() by injection rather than importing this entry module, which
+ * or when WebGL 2 is unavailable). Deliberately not on `window.__app`. Later specs (06, 07) should
+ * receive this handle from boot() by injection, as the soundscape does, rather than importing this entry module, which
  * would create an import cycle and re-run boot().
  */
 export let experience: ExperienceApi | null = null;
@@ -52,7 +52,7 @@ export let experience: ExperienceApi | null = null;
 /**
  * Soundscape_API of the procedural soundscape (spec 04), set once boot() has created it (null
  * before that, or when WebGL 2 is unavailable). Deliberately not on `window.__app`; like
- * `experience`, spec 05 should receive it from boot() by injection rather than importing this
+ * `experience`, spec 06 should receive it from boot() by injection rather than importing this
  * entry module.
  */
 export let soundscape: SoundscapeApi | null = null;
@@ -153,7 +153,7 @@ function boot(): void {
 
   const sky = buildSkyLighting(scene, renderer, quality);
   buildTerrain(scene);
-  const water = buildCreekWater(scene, quality);
+  const water = buildCreekWater(scene, quality, renderer); // also sets the transmission scale
   const flora = buildFlora(scene, quality);
 
   function applyQuality(next: ResolvedQuality): void {
@@ -197,8 +197,10 @@ function boot(): void {
   const sound = createSoundscape({ experience: rig.api, getPose });
   soundscape = sound;
 
-  // TODO(spec 05): replace these temporary one-shot gesture listeners with the HUD audio hint,
-  // which calls soundscape.unlock() itself.
+  // TODO(spec 06): replace these temporary one-shot gesture listeners with the HUD audio hint,
+  // which calls soundscape.unlock() itself. They listen on window in the capture phase and never
+  // stop propagation, so the gesture that unlocks audio (e.g. a WASD press or a canvas drag) still
+  // reaches the rig's manual-camera input.
   function removeUnlockListeners(): void {
     for (const type of UNLOCK_EVENTS) window.removeEventListener(type, onFirstGesture, true);
   }

@@ -73,6 +73,22 @@ describe('buildCreekWater', () => {
     handle.dispose();
   });
 
+  it('sets transmissionResolutionScale per quality and resets it on dispose', () => {
+    const renderer = { transmissionResolutionScale: 1 };
+    const handle = buildCreekWater(new Scene(), 'high', renderer);
+    expect(renderer.transmissionResolutionScale).toBe(0.67);
+    handle.setQuality('low');
+    expect(renderer.transmissionResolutionScale).toBe(1.0);
+    handle.setQuality('high');
+    expect(renderer.transmissionResolutionScale).toBe(0.67);
+    handle.dispose();
+    expect(renderer.transmissionResolutionScale).toBe(1.0);
+
+    const low = buildCreekWater(new Scene(), 'low', renderer);
+    expect(renderer.transmissionResolutionScale).toBe(1.0);
+    low.dispose();
+  });
+
   it('removes the mesh and tolerates a second dispose()', () => {
     const scene = new Scene();
     const handle = buildCreekWater(scene, 'low');

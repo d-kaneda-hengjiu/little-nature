@@ -929,7 +929,7 @@ export function createSoundscape(options: SoundscapeOptions = {}): Soundscape {
    *   - `microbreak-phase` `still`/`swell`: duck creek and birds, let the wind breathe (MB_DUCK_TAU);
    *   - `microbreak-complete`/`microbreak-cancel`: restore (MB_DUCK_TAU) and add one soft cue;
    *   - every other event (`microbreak-start`, `settle`/`resume` phases, `glide-paused`,
-   *     `reduced-motion`) leaves the mix unchanged. The `resume` phase keeps the duck; the
+   *     `reduced-motion`, `mode-changed`) leaves the mix unchanged. The `resume` phase keeps the duck; the
    *     design restores on complete/cancel only, which follows `resume` directly.
    */
   function onExperience(e: ExperienceEvent): void {

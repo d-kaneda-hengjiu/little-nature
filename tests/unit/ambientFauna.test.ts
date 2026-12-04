@@ -36,12 +36,12 @@ describe('buildAmbientFauna', () => {
     expect(scene.children).toHaveLength(5);
     expect(handle.pebbles).toBeInstanceOf(InstancedMesh);
     expect(handle.pebbles.count).toBe(160);
-    expect(handle.rocks.count).toBe(70);
-    expect(handle.butterflies.count).toBe(12);
+    expect(handle.rocks.count).toBe(90);
+    expect(handle.butterflies.count).toBe(18);
     expect(handle.leaves.count).toBe(60);
     expect(handle.motes).toBeInstanceOf(Points);
-    expect(handle.motes.geometry.getAttribute('position').count).toBe(400);
-    expect(FAUNA_INSTANCE_COUNTS).toEqual({ wings: 12, leaves: 60, motes: 400 });
+    expect(handle.motes.geometry.getAttribute('position').count).toBe(500);
+    expect(FAUNA_INSTANCE_COUNTS).toEqual({ wings: 18, leaves: 60, motes: 500 });
   });
 
   it('disables frustum culling on moving fauna', () => {
@@ -99,7 +99,7 @@ describe('buildAmbientFauna', () => {
     expect(rocks.geometry).toBe(geometry);
     expect(rocks.instanceMatrix).toBe(matrix);
     expect(rocks.instanceColor).toBe(color);
-    expect(rocks.count).toBe(70);
+    expect(rocks.count).toBe(90);
     handle.setQuality('high');
     expect(rocks.castShadow).toBe(true);
   });

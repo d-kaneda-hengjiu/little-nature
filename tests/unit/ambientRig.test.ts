@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Euler, PerspectiveCamera, type WebGLRenderer } from 'three';
 import { createAmbientRig } from '../../src/camera/ambientRig';
 import { WINDOW_VIEW } from '../../src/math/cameraMath';
-import type { AmbientRig, ExperienceEvent } from '../../src/scene/types';
+import { MANUAL_IDLE_S, manualEyeY } from '../../src/math/manualCamera';
+import { FADE_DARK_EXPOSURE, VIEW_RATE_MAX } from '../../src/math/rigMath';
+import type { AmbientRig, CameraMode, ExperienceEvent } from '../../src/scene/types';
 
 const DT = 0.05;
 const EXPOSURE_BASELINE = 0.72;
@@ -49,6 +51,24 @@ function pointerMove(clientX: number, clientY: number, pointerType: string): voi
   const ev = new MouseEvent('pointermove', { clientX, clientY, bubbles: true });
   Object.defineProperty(ev, 'pointerType', { value: pointerType });
   window.dispatchEvent(ev);
+}
+
+function key(type: 'keydown' | 'keyup', code: string): void {
+  document.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+}
+
+function canvasPointer(canvas: HTMLCanvasElement, type: string, clientX: number, clientY: number): void {
+  const ev = new MouseEvent(type, { clientX, clientY, button: 0, bubbles: true });
+  Object.defineProperty(ev, 'pointerType', { value: 'mouse' });
+  canvas.dispatchEvent(ev);
+}
+
+/** One left-button mouse drag of (dx, dy) px, delivered before the next update. */
+function mouseDrag(h: Harness, dx: number, dy: number): void {
+  const canvas = h.renderer.domElement;
+  canvasPointer(canvas, 'pointerdown', 400, 300);
+  pointerMove(400 + dx, 300 + dy, 'mouse');
+  canvasPointer(canvas, 'pointerup', 400 + dx, 300 + dy);
 }
 
 interface Harness {
@@ -176,8 +196,9 @@ describe('getState (Requirement 9.4)', () => {
     const { rig } = makeRig();
     const s = rig.getState();
     expect(Object.keys(s).sort()).toEqual(
-      ['arcFraction', 'exposure', 'microBreak', 'paused', 'reduced', 'speed'].sort(),
+      ['arcFraction', 'exposure', 'microBreak', 'mode', 'paused', 'reduced', 'speed'].sort(),
     );
+    expect(s.mode).toBe('auto');
     expect(Object.keys(s.microBreak).sort()).toEqual(['active', 'elapsed', 'phase', 'remaining']);
     expect(s.paused).toBe(false);
     expect(s.reduced).toBe(false);
@@ -364,7 +385,10 @@ describe('dispose (Requirement 10.7)', () => {
   it('removes every listener once, even when called twice', () => {
     const winRemove = vi.spyOn(window, 'removeEventListener');
     const docRemove = vi.spyOn(document.documentElement, 'removeEventListener');
+    const documentRemove = vi.spyOn(document, 'removeEventListener');
     const h = makeRig();
+    const canvasRemove = vi.spyOn(h.renderer.domElement, 'removeEventListener');
+    expect(h.renderer.domElement.style.touchAction).toBe('none');
     const got: string[] = [];
     h.rig.subscribe((e) => got.push(e.type));
     h.rig.dispose();
@@ -373,6 +397,14 @@ describe('dispose (Requirement 10.7)', () => {
     const winTypes = winRemove.mock.calls.map((c) => c[0]).sort();
     expect(winTypes).toEqual(['blur', 'pointermove']);
     expect(docRemove.mock.calls.map((c) => c[0])).toEqual(['pointerleave']);
+    expect(documentRemove.mock.calls.map((c) => c[0]).sort()).toEqual(['keydown', 'keyup', 'visibilitychange']);
+    expect(canvasRemove.mock.calls.map((c) => c[0]).sort()).toEqual([
+      'lostpointercapture',
+      'pointercancel',
+      'pointerdown',
+      'pointerup',
+    ]);
+    expect(h.renderer.domElement.style.touchAction).toBe(''); // restored
     expect(mq.removeEventListener).toHaveBeenCalledTimes(1);
     const [removedType, removedFn] = mq.removeEventListener.mock.calls[0] ?? [];
     expect(removedType).toBe('change');
@@ -384,5 +416,288 @@ describe('dispose (Requirement 10.7)', () => {
     h.rig.update(DT, 0);
     expect(got).toEqual([]);
     expect(h.camera.position.toArray()).toEqual(pos);
+  });
+});
+
+// ---------- camera mode machine (spec 05 Requirements 8.1 - 8.10, 9.1, 10.4) ----------
+
+const IDLE_FRAMES = Math.round(MANUAL_IDLE_S / DT);
+
+interface ModeLog {
+  /** `getState().mode` read inside each `mode-changed` listener call. */
+  modes: CameraMode[];
+  types: string[];
+}
+
+function logModes(rig: AmbientRig): ModeLog {
+  const log: ModeLog = { modes: [], types: [] };
+  rig.subscribe((e) => {
+    log.types.push(e.type);
+    if (e.type === 'mode-changed') log.modes.push(rig.getState().mode);
+  });
+  return log;
+}
+
+/** Steps until `pred` holds (checked after each frame); returns the frame count or -1. */
+function stepUntil(h: Harness, pred: () => boolean, max: number, perFrame?: () => void): number {
+  for (let i = 1; i <= max; i++) {
+    h.rig.update(DT, i * DT);
+    perFrame?.();
+    if (pred()) return i;
+  }
+  return -1;
+}
+
+/** Holds a movement key for `frames` driven frames, then releases it. */
+function walk(h: Harness, code: string, frames: number): void {
+  key('keydown', code);
+  step(h, frames);
+  key('keyup', code);
+}
+
+function expectWindowView(h: Harness): void {
+  expect(h.camera.position.x).toBeCloseTo(WINDOW_VIEW.position.x, 9);
+  expect(h.camera.position.y).toBeCloseTo(WINDOW_VIEW.position.y, 9);
+  expect(h.camera.position.z).toBeCloseTo(WINDOW_VIEW.position.z, 9);
+  const { yaw, pitch, roll } = yawPitchRoll(h.camera);
+  expect(wrap(yaw - WINDOW_VIEW.yaw)).toBeCloseTo(0, 9);
+  expect(pitch).toBeCloseTo(WINDOW_VIEW.pitch, 9);
+  expect(Math.abs(roll)).toBeLessThan(1e-12);
+}
+
+describe('mode machine', () => {
+  it('keeps gliding in auto without manual input (Requirement 8.1)', () => {
+    const h = makeRig();
+    const log = logModes(h.rig);
+    h.rig.setDriven(true);
+    const p0 = h.camera.position.clone();
+    step(h, 600); // 30 s, longer than the idle timeout
+    expect(h.rig.getState().mode).toBe('auto');
+    expect(log.modes).toEqual([]);
+    expect(h.camera.position.distanceTo(p0)).toBeGreaterThan(5);
+  });
+
+  it('switches auto -> manual on the first input and emits mode-changed (Requirements 8.2, 9.1)', () => {
+    const h = makeRig();
+    const log = logModes(h.rig);
+    h.rig.setDriven(true);
+    step(h, 20);
+    expect(h.rig.getState().mode).toBe('auto');
+    key('keydown', 'KeyW');
+    h.rig.update(DT, 0);
+    expect(h.rig.getState().mode).toBe('manual');
+    expect(log.modes).toEqual(['manual']);
+    key('keyup', 'KeyW');
+  });
+
+  it('runs manual -> returning after the idle timeout, then auto with no jump (Requirements 8.5 - 8.7, 9.1)', () => {
+    const h = makeRig();
+    const log = logModes(h.rig);
+    h.rig.setDriven(true);
+    step(h, 60);
+    walk(h, 'KeyD', 40); // 2 s sideways off the glide line
+    expect(h.rig.getState().mode).toBe('manual');
+
+    // Idle: still manual just before MANUAL_IDLE_S, returning right after.
+    step(h, IDLE_FRAMES - 2);
+    expect(h.rig.getState().mode).toBe('manual');
+    const toReturning = stepUntil(h, () => h.rig.getState().mode === 'returning', 5);
+    expect(toReturning).toBeGreaterThan(0);
+    expect(log.modes).toEqual(['manual', 'returning']);
+
+    let prev = h.camera.position.clone();
+    let prevView = yawPitchRoll(h.camera);
+    let maxStep = 0;
+    let maxTurn = 0;
+    const check = () => {
+      const view = yawPitchRoll(h.camera);
+      expect(Math.abs(view.roll)).toBeLessThan(1e-12); // Requirement 8.6: never roll
+      maxStep = Math.max(maxStep, h.camera.position.distanceTo(prev));
+      maxTurn = Math.max(maxTurn, Math.hypot(wrap(view.yaw - prevView.yaw), view.pitch - prevView.pitch));
+      prev = h.camera.position.clone();
+      prevView = view;
+    };
+    const toAuto = stepUntil(h, () => h.rig.getState().mode === 'auto', 2000, check);
+    expect(toAuto).toBeGreaterThan(0);
+    expect(log.modes).toEqual(['manual', 'returning', 'auto']);
+    step(h, 40, check); // the glide resumes from the rejoined arc
+    expect(maxStep).toBeLessThan(0.1); // walk 0.06, rejoin <= 0.075, glide ~0.03 per frame
+    expect(maxTurn).toBeLessThanOrEqual(VIEW_RATE_MAX * DT + 1e-9);
+    expect(h.rig.getState().speed).toBeGreaterThan(0);
+  });
+
+  it('cancels an active micro-break on manual entry (Requirement 8.3)', () => {
+    const h = makeRig();
+    const log = logModes(h.rig);
+    h.rig.setDriven(true);
+    h.rig.startMicroBreak();
+    step(h, 10);
+    expect(h.rig.getState().microBreak.active).toBe(true);
+    key('keydown', 'KeyW');
+    h.rig.update(DT, 0);
+    key('keyup', 'KeyW');
+    expect(h.rig.getState().microBreak.active).toBe(false);
+    expect(log.types.slice(-2)).toEqual(['microbreak-cancel', 'mode-changed']);
+  });
+
+  it('treats startMicroBreak outside auto as a no-op', () => {
+    const h = makeRig();
+    h.rig.setDriven(true);
+    mouseDrag(h, 10, 0);
+    h.rig.update(DT, 0);
+    expect(h.rig.getState().mode).toBe('manual');
+    const log = logModes(h.rig);
+    h.rig.startMicroBreak();
+    step(h, 5);
+    expect(h.rig.getState().microBreak.active).toBe(false);
+    expect(log.types).toEqual([]);
+  });
+
+  it('allows manual walking while paused and restores the paused glide (Requirement 8.4)', () => {
+    const h = makeRig();
+    h.rig.setDriven(true);
+    step(h, 60);
+    h.rig.setGlidePaused(true);
+    step(h, 60); // pause ramp 1.2 s
+    expect(h.rig.getState().speed).toBe(0);
+    const p0 = h.camera.position.clone();
+    walk(h, 'KeyW', 40);
+    expect(h.rig.getState().mode).toBe('manual');
+    expect(h.camera.position.distanceTo(p0)).toBeGreaterThan(1);
+
+    expect(stepUntil(h, () => h.rig.getState().mode === 'auto', 3000)).toBeGreaterThan(0);
+    expect(h.rig.isGlidePaused()).toBe(true);
+    expect(h.rig.getState().paused).toBe(true);
+    const held = h.camera.position.clone();
+    step(h, 40);
+    expect(h.camera.position.distanceTo(held)).toBeLessThan(1e-9); // still paused
+    expect(h.rig.getState().speed).toBe(0);
+
+    h.rig.setGlidePaused(false);
+    step(h, 80);
+    expect(h.rig.getState().speed).toBeGreaterThan(0);
+    expect(h.camera.position.distanceTo(held)).toBeGreaterThan(0.1);
+  });
+
+  it('eases the eye height into the manual band at <= 1.0 u/s on entry (Requirement 8.9)', () => {
+    const h = makeRig();
+    h.rig.setDriven(true);
+    step(h, 100);
+    const { x, y: y0, z } = h.camera.position;
+    const gap = y0 - manualEyeY(x, z);
+    expect(gap).toBeGreaterThan(0.3); // the glide rides well above the manual eye height
+
+    mouseDrag(h, 10, 0); // enter by look only, so xz stays fixed and y changes only by the settle
+    let prevY = y0;
+    let maxDy = 0;
+    const settled = stepUntil(
+      h,
+      () => Math.abs(h.camera.position.y - manualEyeY(h.camera.position.x, h.camera.position.z)) < 1e-9,
+      400,
+      () => {
+        maxDy = Math.max(maxDy, Math.abs(h.camera.position.y - prevY));
+        prevY = h.camera.position.y;
+      },
+    );
+    expect(h.rig.getState().mode).toBe('manual');
+    expect(settled).toBeGreaterThan(0);
+    expect(maxDy).toBeLessThanOrEqual(1.0 * DT + 1e-9); // no one-frame drop
+    expect(settled * DT).toBeGreaterThanOrEqual(gap / 1.0 - DT - 1e-9);
+  });
+
+  it('does not write the camera or take input while not driven in manual (Requirement 10.4)', () => {
+    const h = makeRig();
+    h.rig.setDriven(true);
+    walk(h, 'KeyW', 10);
+    expect(h.rig.getState().mode).toBe('manual');
+    h.rig.setDriven(false);
+    h.camera.position.set(4, 5, 6);
+    h.camera.quaternion.set(0, 0.6, 0, 0.8);
+    const before = h.rig.getState();
+    key('keydown', 'KeyW');
+    mouseDrag(h, 50, 0);
+    step(h, 40);
+    key('keyup', 'KeyW');
+    expect(h.camera.position.toArray()).toEqual([4, 5, 6]);
+    expect(h.camera.quaternion.toArray()).toEqual([0, 0.6, 0, 0.8]);
+    expect(h.rig.getState()).toEqual(before);
+  });
+
+  it('drops keys held across setDriven(false) instead of entering manual', () => {
+    const h = makeRig();
+    h.rig.setDriven(true);
+    step(h, 5);
+    key('keydown', 'KeyW');
+    h.rig.setDriven(false);
+    h.rig.setDriven(true);
+    step(h, 20);
+    key('keyup', 'KeyW');
+    expect(h.rig.getState().mode).toBe('auto');
+  });
+});
+
+describe('reduced-motion mode machine (Requirements 8.8, 8.10)', () => {
+  it('holds the Window_View in auto, allows manual walking and returns to it on idle', () => {
+    stubMatchMedia(true);
+    const h = makeRig();
+    const log = logModes(h.rig);
+    h.rig.setDriven(true);
+    step(h, 200);
+    expect(h.rig.getState().mode).toBe('auto');
+    expectWindowView(h);
+
+    walk(h, 'KeyW', 20); // ~0.9 units: a short rejoin (< 10 s) eases without a fade
+    expect(h.rig.getState().mode).toBe('manual');
+    const w = WINDOW_VIEW.position;
+    expect(Math.hypot(h.camera.position.x - w.x, h.camera.position.z - w.z)).toBeGreaterThan(0.5);
+
+    let minExposure = Infinity;
+    const toAuto = stepUntil(h, () => h.rig.getState().mode === 'auto', 2000, () => {
+      minExposure = Math.min(minExposure, h.renderer.toneMappingExposure);
+    });
+    expect(toAuto).toBeGreaterThan(0);
+    expect(log.modes).toEqual(['manual', 'returning', 'auto']);
+    expect(minExposure).toBeCloseTo(EXPOSURE_BASELINE, 9);
+    expectWindowView(h);
+    step(h, 100);
+    expectWindowView(h); // stays held, no glide
+  });
+
+  it('uses the Fade_Cut for a rejoin planned longer than 10 s', () => {
+    stubMatchMedia(true);
+    const h = makeRig();
+    h.rig.setDriven(true);
+    step(h, 5);
+    // Turn ~115 degrees by dragging (0.1 rad per frame): the eased rejoin would exceed 10 s.
+    for (let i = 0; i < 20; i++) {
+      mouseDrag(h, 25, 0);
+      h.rig.update(DT, 0);
+    }
+    expect(h.rig.getState().mode).toBe('manual');
+    step(h, IDLE_FRAMES + 2);
+    expect(h.rig.getState().mode).toBe('returning');
+
+    // Fade down at the manual pose; input is ignored during the fade.
+    const manualPos = h.camera.position.clone();
+    key('keydown', 'KeyW');
+    const exposures: number[] = [];
+    let cutFrame = -1;
+    for (let i = 0; i < 60 && cutFrame < 0; i++) {
+      h.rig.update(DT, 0);
+      exposures.push(h.renderer.toneMappingExposure);
+      if (h.rig.getState().mode === 'auto') cutFrame = i;
+      else expect(h.camera.position.distanceTo(manualPos)).toBeLessThan(1e-12);
+    }
+    key('keyup', 'KeyW');
+    expect(cutFrame).toBeGreaterThan(0);
+    for (let i = 1; i < exposures.length; i++) expect(exposures[i]!).toBeLessThanOrEqual(exposures[i - 1]! + 1e-12);
+    expect(exposures[cutFrame]).toBe(FADE_DARK_EXPOSURE); // the cut frame is dark
+    expectWindowView(h);
+
+    // Fade up at the Window_View back to the baseline exposure.
+    step(h, 40);
+    expect(h.rig.getState().mode).toBe('auto');
+    expectWindowView(h);
+    expect(h.renderer.toneMappingExposure).toBeCloseTo(EXPOSURE_BASELINE, 9);
   });
 });

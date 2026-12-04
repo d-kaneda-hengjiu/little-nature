@@ -23,7 +23,15 @@ const expectRGB = (actual: readonly number[], expected: readonly number[]): void
 describe('floraPlacement unit checks', () => {
   // Requirements 2.8, 4.4: the fallback anchors must themselves pass every clearance.
   it('every unjittered tree anchor passes all land and corridor clearances', () => {
+    expect(COUNTS.trees).toBe(18);
     expect(TREE_ANCHORS).toHaveLength(COUNTS.trees);
+    // Spec 05: the 9 leg-A anchors plus the leg-B groves (b1-b4, c1-c4) and the meadow accent m1.
+    expect(TREE_ANCHORS.map((a) => a.id)).toEqual([
+      'hero', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8',
+      'b1', 'b2', 'b3', 'b4', 'c1', 'c2', 'c3', 'c4', 'm1',
+    ]);
+    expect(new Set(TREE_ANCHORS.map((a) => a.id)).size).toBe(18);
+    expect(placeTrees().map((t) => t.id)).toEqual(TREE_ANCHORS.map((a) => a.id));
     for (const anchor of TREE_ANCHORS) {
       const tree = buildTree(anchor, () => 0.5);
       expect(tree.id).toBe(anchor.id);

@@ -5,7 +5,7 @@
  * The midpoint knots keep the curve within CORRIDOR_MAX_DEVIATION of the corridor polyline.
  * Pure math: no three.js or DOM imports.
  */
-import { CORRIDOR_POINTS } from './cameraCorridor';
+import { CORRIDOR_POINTS, shelteredRuns } from './cameraCorridor';
 
 export interface Vec3 {
   readonly x: number;
@@ -31,9 +31,6 @@ export const CRUISE_PROSPECT = 0.65; // units/s
 export const CRUISE_REFUGE = 0.5; // units/s
 export const CRUISE_BLEND = 12; // arc-length units of smootherstep at each refuge boundary
 
-/** First and last consecutive sheltered corridor control points (the Refuge_Segment). */
-export const REFUGE_FIRST_INDEX = 3;
-export const REFUGE_LAST_INDEX = 6;
 /** Corridor control point used for the reduced-motion Window_View. */
 export const WINDOW_VIEW_INDEX = 5;
 export const WINDOW_VIEW_YAW = (70 * Math.PI) / 180;
@@ -216,14 +213,27 @@ export function splineTangent(s: SplineData, arc: number): Vec3 {
 /** Arc length of corridor control point 5 (the Window_View). */
 export const WINDOW_VIEW_ARC: number = knotArc(SPLINE, WINDOW_VIEW_INDEX * KNOTS_PER_SEGMENT);
 
-const REFUGE_START_ARC = knotArc(SPLINE, REFUGE_FIRST_INDEX * KNOTS_PER_SEGMENT);
-const REFUGE_END_ARC = knotArc(SPLINE, REFUGE_LAST_INDEX * KNOTS_PER_SEGMENT);
+/** Arc-length interval of one Refuge_Run. Always start < end; a run that wraps has end > length. */
+export interface RefugeArcRun {
+  readonly start: number;
+  readonly end: number;
+}
 
-/** Arc-length interval [start, end] of the Refuge_Segment (control points 3 to 6). */
-export const REFUGE_ARC: { readonly start: number; readonly end: number } = Object.freeze({
-  start: REFUGE_START_ARC,
-  end: REFUGE_END_ARC,
-});
+function buildRefugeRuns(s: SplineData): readonly RefugeArcRun[] {
+  const runs = shelteredRuns().map((r) => {
+    const start = knotArc(s, r.startIndex * KNOTS_PER_SEGMENT);
+    let end = knotArc(s, r.endIndex * KNOTS_PER_SEGMENT);
+    if (end <= start) end += s.length; // wrapping run (startIndex > endIndex) or full loop
+    return Object.freeze({ start, end });
+  });
+  return Object.freeze(runs);
+}
+
+/**
+ * Arc intervals of every maximal sheltered corridor run (control-point arc of the first to the last
+ * point in the run), in corridor index order. For the current corridor: points 3-6, 11-13, 15-17.
+ */
+export const REFUGE_RUNS: readonly RefugeArcRun[] = buildRefugeRuns(SPLINE);
 
 export const WINDOW_VIEW: { readonly position: Vec3; readonly yaw: number; readonly pitch: number } =
   Object.freeze({
@@ -232,17 +242,27 @@ export const WINDOW_VIEW: { readonly position: Vec3; readonly yaw: number; reado
     pitch: WINDOW_VIEW_PITCH,
   });
 
+/** Refuge weight of one run at arc `a`: 1 deep inside, 0 well outside, smootherstep across each boundary. */
+function runWeight(run: RefugeArcRun, a: number, half: number): number {
+  const enter = smootherstep01((a - (run.start - half)) / CRUISE_BLEND);
+  const leave = 1 - smootherstep01((a - (run.end - half)) / CRUISE_BLEND);
+  return Math.min(enter, leave);
+}
+
 /**
- * Cruise speed at arc length `arc`: CRUISE_PROSPECT outside the Refuge_Segment, CRUISE_REFUGE inside,
- * blended by a smootherstep over CRUISE_BLEND units centered on each boundary.
+ * Cruise speed at arc length `arc`: CRUISE_PROSPECT outside every Refuge_Run, CRUISE_REFUGE inside
+ * each, blended by a smootherstep over CRUISE_BLEND units centered on each run boundary. The weight
+ * is the max over runs (adjacent runs never cancel). Each run is also tested one loop length either
+ * side of `arc`, so the blend is measured by circular distance across the arc-0 seam.
  */
 export function cruiseSpeed(s: SplineData, arc: number): number {
   const a = wrapArc(s, arc);
-  const start = knotArc(s, REFUGE_FIRST_INDEX * KNOTS_PER_SEGMENT);
-  const end = knotArc(s, REFUGE_LAST_INDEX * KNOTS_PER_SEGMENT);
+  const L = s.length;
   const half = CRUISE_BLEND / 2;
-  const enter = smootherstep01((a - (start - half)) / CRUISE_BLEND);
-  const leave = 1 - smootherstep01((a - (end - half)) / CRUISE_BLEND);
-  const w = Math.min(enter, leave); // 1 inside the refuge, 0 on prospect segments
+  const runs = s === SPLINE ? REFUGE_RUNS : buildRefugeRuns(s);
+  let w = 0;
+  for (const run of runs) {
+    w = Math.max(w, runWeight(run, a, half), runWeight(run, a - L, half), runWeight(run, a + L, half));
+  }
   return CRUISE_PROSPECT + (CRUISE_REFUGE - CRUISE_PROSPECT) * w;
 }

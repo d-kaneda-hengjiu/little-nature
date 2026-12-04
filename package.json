@@ -10,6 +10,7 @@
     "build": "vite build",
     "check:size": "node scripts/check-bundle-size.mjs",
     "verify:webgl": "npm run build && node scripts/verify-webgl.mjs",
+    "verify:budget": "npm run build && node scripts/verify-webgl.mjs --budget",
     "verify:audio": "npm run build && node scripts/verify-audio.mjs"
   },
   "dependencies": {

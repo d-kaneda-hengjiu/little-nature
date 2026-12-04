@@ -7,7 +7,7 @@ import {
   CRUISE_PROSPECT,
   CRUISE_REFUGE,
   KNOTS_PER_SEGMENT,
-  REFUGE_ARC,
+  REFUGE_RUNS,
   SAMPLES_PER_SPAN,
   SPLINE_KNOT_COUNT,
   SPLINE_LENGTH,
@@ -24,6 +24,7 @@ import {
   CORRIDOR_MIN_WATER_HEADROOM,
   CORRIDOR_POINTS,
   corridorNearest,
+  shelteredRuns,
 } from '../../src/math/cameraCorridor';
 import { WATER_Y, terrainH } from '../../src/math/terrainHeight';
 
@@ -162,27 +163,129 @@ describe('cameraMath properties', () => {
   });
 
   /**
-   * Feature: 03-ambient-camera-biophilia, Property 5: Cruise speed is bounded and segment-aware
-   * **Validates: Requirements 3.2**
+   * Feature: 05-loop-coverage-and-manual-camera, Property 5: Cruise speed is bounded and refuge-aware across the whole loop
+   * **Validates: Requirements 5.1, 5.2, 5.3**
    */
-  it('Property 5: Cruise speed is bounded and segment-aware', () => {
-    const { start, end } = REFUGE_ARC;
-    expect(start).toBeLessThan(end);
-    fc.assert(
-      fc.property(fc.oneof(ARC, FINITE_ARC), (arc) => {
-        const v = cruiseSpeed(spline, arc);
-        expect(v).toBeGreaterThanOrEqual(CRUISE_REFUGE);
-        expect(v).toBeLessThanOrEqual(CRUISE_PROSPECT);
-        const a = (((arc % L) + L) % L);
-        const insideRefuge = a > start + CRUISE_BLEND && a < end - CRUISE_BLEND;
-        const outsideRefuge = arcGap(a, start) > CRUISE_BLEND && arcGap(a, end) > CRUISE_BLEND && !(a > start && a < end);
-        if (insideRefuge) expect(v).toBe(CRUISE_REFUGE);
-        if (outsideRefuge) expect(v).toBe(CRUISE_PROSPECT);
-      }),
-      RUNS,
-    );
-    // Targeted samples deep inside each segment kind.
-    expect(cruiseSpeed(spline, (start + end) / 2)).toBe(CRUISE_REFUGE);
-    expect(cruiseSpeed(spline, (end + L + start) / 2 % L)).toBe(CRUISE_PROSPECT);
+  describe('Property 5: Cruise speed is bounded and refuge-aware across the whole loop', () => {
+    const HALF = CRUISE_BLEND / 2;
+    // Max slope of smootherstep01 is 30 t^2 (1 - t)^2 at t = 0.5, i.e. 1.875; spread over
+    // CRUISE_BLEND arc units and scaled by the 0.15 speed gap. Max/min of Lipschitz weights keep it.
+    const LIPSCHITZ = (1.875 * (CRUISE_PROSPECT - CRUISE_REFUGE)) / CRUISE_BLEND;
+    const SPEED_EPS = 1e-12;
+    const wrap = (a: number): number => ((a % L) + L) % L;
+    /** True if `a` (any real) lies strictly inside (lo, hi) for some loop shift of the interval. */
+    const inCircular = (a: number, lo: number, hi: number): boolean => {
+      const w = wrap(a);
+      return [-L, 0, L].some((k) => w > lo + k && w < hi + k);
+    };
+    const deepInside = (a: number): boolean =>
+      REFUGE_RUNS.some((r) => inCircular(a, r.start + HALF, r.end - HALF));
+    const deepOutside = (a: number): boolean =>
+      REFUGE_RUNS.every((r) => !inCircular(a, r.start - HALF, r.end + HALF));
+
+    const RUN_INDEX = fc.integer({ min: 0, max: REFUGE_RUNS.length - 1 });
+    const LOOP_SHIFT = fc.integer({ min: -3, max: 3 });
+    /** Arc strictly more than HALF inside a chosen run, shifted by whole loops. */
+    const INSIDE_ARC = fc.tuple(RUN_INDEX, FRACTION, LOOP_SHIFT).map(([i, u, k]) => {
+      const r = REFUGE_RUNS[i]!;
+      const lo = r.start + HALF + 1e-6;
+      const hi = r.end - HALF - 1e-6;
+      return lo + (hi - lo) * u + k * L;
+    });
+    /** Arc strictly more than HALF outside the gap after a chosen run (wrapping across arc 0). */
+    const OUTSIDE_ARC = fc.tuple(RUN_INDEX, FRACTION, LOOP_SHIFT).map(([i, u, k]) => {
+      const r = REFUGE_RUNS[i]!;
+      const next = REFUGE_RUNS[(i + 1) % REFUGE_RUNS.length]!;
+      const nextStart = i + 1 < REFUGE_RUNS.length ? next.start : next.start + L;
+      const lo = r.end + HALF + 1e-6;
+      const hi = nextStart - HALF - 1e-6;
+      return lo + (hi - lo) * u + k * L;
+    });
+    const ANY_ARC = fc.oneof(ARC, FINITE_ARC, INSIDE_ARC, OUTSIDE_ARC);
+
+    it('REFUGE_RUNS are disjoint non-empty arc intervals matching the sheltered corridor runs', () => {
+      const runs = shelteredRuns();
+      expect(runs.length).toBeGreaterThan(0);
+      expect(REFUGE_RUNS).toHaveLength(runs.length);
+      runs.forEach((sr, i) => {
+        const r = REFUGE_RUNS[i]!;
+        const start = knotArc(spline, sr.startIndex * KNOTS_PER_SEGMENT);
+        let end = knotArc(spline, sr.endIndex * KNOTS_PER_SEGMENT);
+        if (end <= start) end += L;
+        expect(r.start).toBe(start);
+        expect(r.end).toBe(end);
+        expect(r.start).toBeGreaterThanOrEqual(0);
+        expect(r.start).toBeLessThan(L);
+        expect(r.end).toBeGreaterThan(r.start);
+        expect(r.end - r.start).toBeLessThan(L);
+      });
+      // Pairwise disjoint on the circle: no run's start lies inside another run (any loop shift).
+      REFUGE_RUNS.forEach((a, i) =>
+        REFUGE_RUNS.forEach((b, j) => {
+          if (i === j) return;
+          expect(inCircular(a.start, b.start, b.end)).toBe(false);
+          expect(inCircular(a.end, b.start, b.end)).toBe(false);
+        }),
+      );
+      // A control point's knot arc lies inside (or on) a run exactly when it is sheltered.
+      fc.assert(
+        fc.property(fc.integer({ min: 0, max: CORRIDOR_POINTS.length - 1 }), (i) => {
+          const a = knotArc(spline, i * KNOTS_PER_SEGMENT);
+          const covered = REFUGE_RUNS.some(
+            (r) => inCircular(a, r.start - 1e-9, r.end + 1e-9),
+          );
+          expect(covered).toBe(CORRIDOR_POINTS[i]!.sheltered);
+        }),
+        RUNS,
+      );
+    });
+
+    it('is bounded everywhere and exact deep inside or outside every run', () => {
+      fc.assert(
+        fc.property(ANY_ARC, (arc) => {
+          const v = cruiseSpeed(spline, arc);
+          expect(v).toBeGreaterThanOrEqual(CRUISE_REFUGE - SPEED_EPS);
+          expect(v).toBeLessThanOrEqual(CRUISE_PROSPECT + SPEED_EPS);
+          if (deepInside(arc)) expect(Math.abs(v - CRUISE_REFUGE)).toBeLessThanOrEqual(SPEED_EPS);
+          if (deepOutside(arc)) expect(Math.abs(v - CRUISE_PROSPECT)).toBeLessThanOrEqual(SPEED_EPS);
+        }),
+        { numRuns: 1000 },
+      );
+      fc.assert(
+        fc.property(INSIDE_ARC, (arc) => {
+          expect(deepInside(arc)).toBe(true);
+          expect(Math.abs(cruiseSpeed(spline, arc) - CRUISE_REFUGE)).toBeLessThanOrEqual(SPEED_EPS);
+        }),
+        RUNS,
+      );
+      fc.assert(
+        fc.property(OUTSIDE_ARC, (arc) => {
+          expect(deepOutside(arc)).toBe(true);
+          expect(Math.abs(cruiseSpeed(spline, arc) - CRUISE_PROSPECT)).toBeLessThanOrEqual(SPEED_EPS);
+        }),
+        RUNS,
+      );
+    });
+
+    it('is continuous: Lipschitz in circular arc distance, including across the seam', () => {
+      const DELTA = fc.oneof(
+        fc.double({ min: -1, max: 1, noNaN: true }),
+        fc.double({ min: -30, max: 30, noNaN: true }),
+      );
+      const NEAR_EDGE = fc.tuple(RUN_INDEX, fc.boolean(), fc.double({ min: -HALF - 1, max: HALF + 1, noNaN: true }))
+        .map(([i, atStart, o]) => (atStart ? REFUGE_RUNS[i]!.start : REFUGE_RUNS[i]!.end) + o);
+      const NEAR_SEAM = fc.double({ min: -2, max: 2, noNaN: true });
+      fc.assert(
+        fc.property(fc.oneof(ARC, NEAR_EDGE, NEAR_SEAM, INSIDE_ARC, OUTSIDE_ARC), DELTA, (a, d) => {
+          const b = a + d;
+          const va = cruiseSpeed(spline, a);
+          const vb = cruiseSpeed(spline, b);
+          expect(Math.abs(va - vb)).toBeLessThanOrEqual(LIPSCHITZ * arcGap(wrap(a), wrap(b)) + 1e-9);
+        }),
+        { numRuns: 1000 },
+      );
+      // The seam itself: arc 0 and arc L are the same point.
+      expect(Math.abs(cruiseSpeed(spline, 0) - cruiseSpeed(spline, L - 1e-9))).toBeLessThanOrEqual(1e-9);
+    });
   });
 });

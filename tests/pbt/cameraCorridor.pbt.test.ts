@@ -6,6 +6,7 @@ import {
   CORRIDOR_POINTS,
   corridorDistance,
   sampleCorridor,
+  shelteredRuns,
 } from '../../src/math/cameraCorridor';
 import { WATER_Y, cxOf, terrainH } from '../../src/math/terrainHeight';
 
@@ -73,5 +74,39 @@ describe('cameraCorridor properties', () => {
     for (const c of CORRIDOR_POINTS) {
       expect(corridorDistance(c.x, c.z)).toBeLessThanOrEqual(EPS);
     }
+  });
+
+  /**
+   * Feature: 05-loop-coverage-and-manual-camera, Property 5: Cruise speed is bounded and refuge-aware across the whole loop
+   * (corridor side: the sheltered runs that REFUGE_RUNS is built from)
+   * **Validates: Requirements 5.1, 5.2, 5.3**
+   */
+  it('Property 5: sheltered runs partition the sheltered points into maximal circular runs', () => {
+    const n = CORRIDOR_POINTS.length;
+    const runs = shelteredRuns();
+    /** Index of the run containing i (circular membership), or -1. */
+    const runOf = (i: number): number =>
+      runs.findIndex((r) => ((i - r.startIndex + n) % n) <= ((r.endIndex - r.startIndex + n) % n));
+    fc.assert(
+      fc.property(fc.integer({ min: -3 * n, max: 3 * n }), (raw) => {
+        const i = ((raw % n) + n) % n;
+        const p = CORRIDOR_POINTS[i]!;
+        const next = CORRIDOR_POINTS[(i + 1) % n]!;
+        const k = runOf(i);
+        // Membership: a point belongs to a run exactly when it is sheltered.
+        expect(k >= 0).toBe(p.sheltered);
+        // Exactly one run per sheltered point.
+        if (p.sheltered) {
+          const hits = runs.filter(
+            (r) => ((i - r.startIndex + n) % n) <= ((r.endIndex - r.startIndex + n) % n),
+          ).length;
+          expect(hits).toBe(1);
+        }
+        // Maximality: consecutive sheltered points share a run; a run never spans an open point.
+        if (p.sheltered && next.sheltered) expect(runOf((i + 1) % n)).toBe(k);
+        if (p.sheltered && !next.sheltered) expect(runs[k]!.endIndex).toBe(i);
+      }),
+      { numRuns: 200 },
+    );
   });
 });

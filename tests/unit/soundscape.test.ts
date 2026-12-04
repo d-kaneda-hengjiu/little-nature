@@ -376,6 +376,7 @@ function makeExperience(): FakeExperience {
   const state: ExperienceState = {
     paused: false,
     reduced: false,
+    mode: 'auto',
     speed: 0.5,
     arcFraction: 0,
     exposure: 1,

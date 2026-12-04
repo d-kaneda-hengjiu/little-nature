@@ -7,10 +7,12 @@ import { mulberry32 } from './prng';
 import { cxOf, terrainH, isVegetationAllowed, smoothstep, WATER_Y, WORLD_SIZE } from './terrainHeight';
 import { corridorDistance } from './cameraCorridor';
 import {
+  BAND_X_HALF,
+  BAND_Z_MAX,
+  BAND_Z_MIN,
+  bandDensity,
   placeWithRejection,
   srgbHexToLinear,
-  GRASS_CENTER,
-  GRASS_RADIUS,
   type RGB,
   type TreeSpec,
   type Cluster,
@@ -66,7 +68,7 @@ export interface MoteParams {
 // Constants
 // ---------------------------------------------------------------------------
 
-export const FAUNA_COUNTS = Object.freeze({ butterflies: 6, leaves: 60, motes: 400 } as const);
+export const FAUNA_COUNTS = Object.freeze({ butterflies: 9, leaves: 60, motes: 500 } as const);
 
 /** Upper bounds on speed, in world units per motion-second. */
 export const BUTTERFLY_MAX_SPEED = 1.1;
@@ -92,6 +94,16 @@ export const BUTTERFLY = Object.freeze({
   flapAmp: 0.7,
   flapHz: 1.6,
   attemptCap: 400,
+  /**
+   * Guaranteed ground clearance: reject centers where terrainH at any of `pathSamples` points of
+   * the xz figure-8 exceeds cy - ay - groundClear - groundMargin. The xz path moves at most
+   * sqrt(ax^2 + az^2) = 2.88 units per radian of phase, so every path point is within
+   * 2.88 * PI / 64 = 0.141 of a sample; with the terrain slope <= 0.5 (measured max 0.441) the
+   * height between samples exceeds the sampled max by at most 0.071 < groundMargin.
+   */
+  pathSamples: 64,
+  groundClear: 0.2,
+  groundMargin: 0.08,
 } as const);
 
 /** Falling leaf: vertical speed <= 0.55 / 0.9, horizontal <= 0.12 + 0.6 * 1.1, total <= 0.991. */
@@ -112,13 +124,17 @@ export const LEAF = Object.freeze({
   attemptCap: 40,
 } as const);
 
-/** Pollen motes: speed <= sqrt(0.104^2 + 0.084^2 + 0.088^2) = 0.16. */
+/**
+ * Pollen motes: speed <= sqrt(0.104^2 + 0.084^2 + 0.088^2) = 0.16.
+ * Base points are corridor-band candidates (bandDensity acceptance, inside the world); over the
+ * creek is allowed. `by` lifts from the max of ground or water over a 3x3 grid spanning the
+ * +/-0.8 xz motion box, so every reachable xz point is within 0.566 of a grid sample: with slope
+ * <= 0.5 the clearance is at least 1.0 - 0.4 - 0.283 = 0.317 >= 0.1 on any terrain.
+ */
 export const MOTE = Object.freeze({
-  zMin: -60,
-  zMax: 30,
-  lateral: 14, // |bx - cxOf(bz)| <= 14
   liftMin: 1.0,
-  liftMax: 3.5, // by = max(terrainH, WATER_Y) + [1.0, 3.5]
+  liftMax: 3.5, // by = max over the motion box of max(terrainH, WATER_Y) + [1.0, 3.5]
+  attemptCap: 40,
   ampX: 0.8,
   ampY: 0.4,
   ampZ: 0.8,
@@ -138,7 +154,34 @@ const groundOrWater = (x: number, z: number): number => Math.max(terrainH(x, z),
 // Butterflies
 // ---------------------------------------------------------------------------
 
-/** 6 butterflies circling slow figure-8s over the meadow, clear of the creek and the corridor. */
+/** Corridor-band candidate: z over the whole loop, x about the creek centerline. 2 rng() calls. */
+function bandCandidate(r: () => number): [number, number] {
+  const z = BAND_Z_MIN + (BAND_Z_MAX - BAND_Z_MIN) * r();
+  const x = cxOf(z) + BAND_X_HALF * (2 * r() - 1);
+  return [x, z];
+}
+
+/** True iff the whole xz figure-8 of a butterfly centered at (cx, cz) stays clear of the ground. */
+function butterflyPathClear(cx: number, cz: number, cy: number, heading: number): boolean {
+  const ceiling = cy - BUTTERFLY.ay - BUTTERFLY.groundClear - BUTTERFLY.groundMargin;
+  const ch = Math.cos(heading);
+  const sh = Math.sin(heading);
+  for (let j = 0; j < BUTTERFLY.pathSamples; j++) {
+    const w = (TAU * j) / BUTTERFLY.pathSamples;
+    const lx = BUTTERFLY.ax * Math.sin(w);
+    const lz = (BUTTERFLY.az / 2) * Math.sin(2 * w);
+    const x = cx + lx * ch + lz * sh;
+    const z = cz - lx * sh + lz * ch;
+    if (Math.abs(x) > HALF_WORLD || Math.abs(z) > HALF_WORLD) return false;
+    if (terrainH(x, z) > ceiling) return false;
+  }
+  return true;
+}
+
+/**
+ * 9 butterflies circling slow figure-8s along the corridor band, clear of the creek and the
+ * corridor, with the whole figure-8 guaranteed at least 0.2 above the terrain.
+ */
 export function makeButterflies(seed: number = FAUNA_SEEDS.butterflies): readonly ButterflyParams[] {
   const rng = mulberry32(seed);
   return placeWithRejection(
@@ -146,23 +189,24 @@ export function makeButterflies(seed: number = FAUNA_SEEDS.butterflies): readonl
     BUTTERFLY.attemptCap,
     rng,
     (r): ButterflyParams | null => {
-      // Fixed draw order: 7 rng() calls per attempt.
-      const rad = GRASS_RADIUS * Math.sqrt(r());
-      const th = TAU * r();
+      // Fixed draw order: 8 rng() calls per attempt.
+      const [cx, cz] = bandCandidate(r);
+      const ua = r();
       const heading = TAU * r();
       const omega = BUTTERFLY.omegaMin + (BUTTERFLY.omegaMax - BUTTERFLY.omegaMin) * r();
       const phase = TAU * r();
       const tintIdx = Math.min(BUTTERFLY_TINTS.length - 1, Math.floor(r() * BUTTERFLY_TINTS.length));
       const jit = 0.9 + 0.1 * r();
-      const cx = GRASS_CENTER[0] + rad * Math.cos(th);
-      const cz = GRASS_CENTER[1] + rad * Math.sin(th);
       if (!isVegetationAllowed(cx, cz, BUTTERFLY.clearance)) return null;
+      if (!(ua < bandDensity(cx, cz))) return null;
       if (corridorDistance(cx, cz) < BUTTERFLY.corridorMin) return null;
+      const cy = terrainH(cx, cz) + BUTTERFLY.lift;
+      if (!butterflyPathClear(cx, cz, cy, heading)) return null;
       const base = srgbHexToLinear(BUTTERFLY_TINTS[tintIdx]!);
       const tint: RGB = [clamp01(base[0] * jit), clamp01(base[1] * jit), clamp01(base[2] * jit)];
       return {
         cx,
-        cy: terrainH(cx, cz) + BUTTERFLY.lift,
+        cy,
         cz,
         heading,
         ax: BUTTERFLY.ax,
@@ -292,18 +336,36 @@ export function leafPose(p: LeafParams, t: number): { pos: Vec3; spin: number; e
 // Pollen motes
 // ---------------------------------------------------------------------------
 
-/** 400 pollen motes hovering over the creek corridor. */
+/** Max of ground or water over a 3x3 grid spanning the mote's xz motion box. */
+function moteGroundMax(bx: number, bz: number): number {
+  let h = -Infinity;
+  for (let i = -1; i <= 1; i++) {
+    for (let j = -1; j <= 1; j++) h = Math.max(h, groundOrWater(bx + i * MOTE.ampX, bz + j * MOTE.ampZ));
+  }
+  return h;
+}
+
+/** 500 pollen motes hovering along the corridor band (over land or the creek). */
 export function makeMotes(seed: number = FAUNA_SEEDS.motes): readonly MoteParams[] {
   const rng = mulberry32(seed);
-  const out: MoteParams[] = [];
-  for (let i = 0; i < FAUNA_COUNTS.motes; i++) {
-    // Fixed draw order: 6 rng() calls per mote.
-    const bz = MOTE.zMin + (MOTE.zMax - MOTE.zMin) * rng();
-    const bx = cxOf(bz) + MOTE.lateral * (2 * rng() - 1);
-    const by = groundOrWater(bx, bz) + MOTE.liftMin + (MOTE.liftMax - MOTE.liftMin) * rng();
-    out.push({ bx, by, bz, a: TAU * rng(), b: TAU * rng(), c: TAU * rng() });
-  }
-  return out;
+  return placeWithRejection(
+    FAUNA_COUNTS.motes,
+    MOTE.attemptCap,
+    rng,
+    (r): MoteParams | null => {
+      // Fixed draw order: 7 rng() calls per attempt.
+      const [bx, bz] = bandCandidate(r);
+      const ua = r();
+      const lift = MOTE.liftMin + (MOTE.liftMax - MOTE.liftMin) * r();
+      const a = TAU * r();
+      const b = TAU * r();
+      const c = TAU * r();
+      if (Math.abs(bx) > HALF_WORLD - MOTE.ampX || Math.abs(bz) > HALF_WORLD - MOTE.ampZ) return null;
+      if (!(ua < bandDensity(bx, bz))) return null;
+      return { bx, by: moteGroundMax(bx, bz) + lift, bz, a, b, c };
+    },
+    'mote',
+  );
 }
 
 /** Pollen mote position at motion time t. */

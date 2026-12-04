@@ -1,0 +1,425 @@
+{
+  "pbtResults": {
+    "2.3 Migrate the camera tests": {
+      "status": "passed",
+      "lastRunTimestamp": 1796359839915
+    },
+    "3.7 Update the fauna property tests in `tests/pbt/faunaBounds.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796360770339
+    },
+    "3.6 Update the tree and treeline property tests in `tests/pbt/floraTrees.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796360803311
+    },
+    "3.5 Write the band property tests in `tests/pbt/floraBand.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796360863288
+    },
+    "5.2 Write the manual property tests in `tests/pbt/manualCamera.pbt.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796361890968
+    }
+  },
+  "executionHistory": {
+    "1.1 Add a `--budget` mode to `scripts/verify-webgl.mjs`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358668934
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358688183
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358960965
+      }
+    ],
+    "1.2 Set `transmissionResolutionScale` in `src/scene/creekWater.ts`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358668968
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358689194
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358961033
+      }
+    ],
+    "2.1 Update `src/math/cameraCorridor.ts`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669005
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358690681
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358961548
+      }
+    ],
+    "2.2 Generalize cruise in `src/math/cameraMath.ts`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669039
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358972200
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796359370259
+      }
+    ],
+    "2.3 Migrate the camera tests": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669062
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796359653801
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796360671087
+      }
+    ],
+    "3.1 Add the vegetation band to `src/math/floraPlacement.ts`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669089
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358972244
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796359370994
+      }
+    ],
+    "3.2 Add the 18-tree anchor set to `src/math/floraPlacement.ts`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669111
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796359378181
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796359645993
+      }
+    ],
+    "3.3 Add the treeline push-and-haze rule to `src/math/floraPlacement.ts`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669139
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796359654817
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796360671744
+      }
+    ],
+    "3.4 Distribute fauna along the band in `src/math/faunaMotion.ts`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669161
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796359655545
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796360672148
+      }
+    ],
+    "3.5 Write the band property tests in `tests/pbt/floraBand.pbt.test.ts`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669182
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796360679945
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796360922641
+      }
+    ],
+    "3.6 Update the tree and treeline property tests in `tests/pbt/floraTrees.pbt.test.ts`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669203
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796360680854
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796360924135
+      }
+    ],
+    "3.7 Update the fauna property tests in `tests/pbt/faunaBounds.pbt.test.ts`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669224
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796360682172
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796360924802
+      }
+    ],
+    "4. Checkpoint - Ensure the pure math and placement tests pass": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669244
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796360931945
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796361197686
+      }
+    ],
+    "5.1 Implement `src/math/manualCamera.ts`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669272
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796361205089
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796361677664
+      }
+    ],
+    "5.2 Write the manual property tests in `tests/pbt/manualCamera.pbt.test.ts`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669318
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796361684494
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796362062484
+      }
+    ],
+    "6.1 Extend the experience types in `src/scene/types.ts`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669342
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358691012
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358961695
+      }
+    ],
+    "6.2 Add the mode machine and manual input to `src/camera/ambientRig.ts`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669362
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796361685418
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796362063283
+      }
+    ],
+    "6.3 Write the rig and input unit tests": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669385
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796362070175
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796362368797
+      }
+    ],
+    "7.1 Wire the changes in `src/main.ts`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669406
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796362376287
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796362519222
+      }
+    ],
+    "7.2 Add coverage and manual-walk checks to `scripts/verify-webgl.mjs`": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669433
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796362527174
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796363465704
+      }
+    ],
+    "8. Final checkpoint - Ensure all tests and checks pass": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358669458
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796363472970
+      },
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796363596760
+      }
+    ],
+    "1. Budget measurement and transmission fill-cost lever": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796358961066
+      }
+    ],
+    "2. Corridor and camera math updates": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796360671127
+      }
+    ],
+    "3. Placement and fauna updates": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796360924833
+      }
+    ],
+    "5. Manual camera math": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796362062526
+      }
+    ],
+    "6. Rig mode machine and input": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796362368842
+      }
+    ],
+    "7. Orchestrator wiring and headless verification": [
+      {
+        "executionId": "55140629-66d7-4ddc-bc38-6b061007075c",
+        "chatSessionId": "sess_8e94ab6d-f9f6-418e-b441-b303a6f56cbb",
+        "timestamp": 1796363465735
+      }
+    ]
+  }
+}

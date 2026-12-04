@@ -116,7 +116,7 @@ export function buildRockGeometry(seed: number = ROCK_JITTER_SEED): BufferGeomet
   return geo;
 }
 
-/** 70 mossy shoreline rocks (not added to a scene). They cast shadows in `high` only. */
+/** 90 mossy shoreline rocks (not added to a scene). They cast shadows in `high` only. */
 export function buildRocks(q: ResolvedQuality, trees: readonly TreeSpec[] = placeTrees()): InstancedPart {
   const items = placeRocks(trees);
   const geometry = buildRockGeometry();
@@ -259,8 +259,8 @@ function buildMotes(tex: Pick<ProceduralTextures, 'glow'>): MotePart {
 
 /**
  * Adds pebbles, rocks, butterflies, falling leaves and pollen motes to `scene`.
- * `update(tSec)` advances the fauna's own MotionClock and rewrites the 12 wing matrices,
- * 60 leaf matrices and 400 mote positions without allocating three.js objects.
+ * `update(tSec)` advances the fauna's own MotionClock and rewrites the 18 wing matrices,
+ * 60 leaf matrices and 500 mote positions without allocating three.js objects.
  * `setQuality` only toggles rock shadow casting. `dispose()` is idempotent and leaves textures alone.
  */
 export function buildAmbientFauna(

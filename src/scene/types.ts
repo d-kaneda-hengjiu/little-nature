@@ -96,7 +96,11 @@ export type ExperienceEventType =
   | 'microbreak-start'
   | 'microbreak-phase'
   | 'microbreak-complete'
-  | 'microbreak-cancel';
+  | 'microbreak-cancel'
+  | 'mode-changed';
+
+/** Camera mode: automatic glide, manual walk/look, or the smooth rejoin back to the glide. */
+export type CameraMode = 'auto' | 'manual' | 'returning';
 
 export interface ExperienceEvent {
   readonly type: ExperienceEventType;
@@ -107,6 +111,8 @@ export interface ExperienceEvent {
 export interface ExperienceState {
   readonly paused: boolean;
   readonly reduced: boolean;
+  /** Current camera mode; every transition emits `mode-changed`. */
+  readonly mode: CameraMode;
   /** Current glide speed in units/s. */
   readonly speed: number;
   /** Arc_Fraction in [0, 1). */

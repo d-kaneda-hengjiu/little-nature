@@ -177,7 +177,7 @@ const moveToward = (v: number, target: number, maxStep: number): number =>
   v + clamp(target - v, -maxStep, maxStep);
 
 /** Yaw and pitch that look from `from` toward `to`; null when the direction is degenerate. */
-function anglesToward(from: Vec3, to: Vec3): { yaw: number; pitch: number } | null {
+export function anglesToward(from: Vec3, to: Vec3): { yaw: number; pitch: number } | null {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const dz = to.z - from.z;
@@ -197,7 +197,7 @@ function lookPoint(p: Vec3, yaw: number, pitch: number): Vec3 {
 }
 
 /** Spline position with the height guard (terrain and water headroom). */
-function guardedPosition(spline: SplineData, arc: number): Vec3 {
+export function guardedPosition(spline: SplineData, arc: number): Vec3 {
   const p = sampleSplineByArc(spline, arc);
   const y = Math.max(p.y, terrainH(p.x, p.z) + CAM_MIN_ABOVE_TERRAIN, WATER_Y + CORRIDOR_MIN_WATER_HEADROOM);
   return y === p.y ? p : { x: p.x, y, z: p.z };

@@ -7,6 +7,7 @@ import {
   MeshStandardMaterial,
   type Material,
   type Scene,
+  type WebGLRenderer,
 } from 'three';
 import { cxOf, WATER_Y } from '../math/terrainHeight';
 import { once, type ResolvedQuality, type WaterHandle } from './types';
@@ -124,7 +125,22 @@ function bindEnvironment(mat: Material, scene: Scene): void {
   }
 }
 
-export function buildCreekWater(scene: Scene, q: ResolvedQuality): WaterHandle {
+/**
+ * Transmission render-target scale per quality. High renders the transmission pass at 0.67 of the
+ * viewport (fill-rate saving only; submitted geometry and renderer.info.triangles are unchanged).
+ * Low has no transmission pass, so it restores the three.js default of 1.0.
+ */
+export const TRANSMISSION_SCALE: Readonly<Record<ResolvedQuality, number>> = { high: 0.67, low: 1.0 };
+
+/** The only renderer field the water touches; a structural type so tests can pass a plain object. */
+export type TransmissionScaleTarget = Pick<WebGLRenderer, 'transmissionResolutionScale'>;
+
+export function buildCreekWater(
+  scene: Scene,
+  q: ResolvedQuality,
+  renderer?: TransmissionScaleTarget,
+): WaterHandle {
+  if (renderer) renderer.transmissionResolutionScale = TRANSMISSION_SCALE[q];
   const geo = buildRibbonGeometry();
   const posAttr = geo.getAttribute('position') as BufferAttribute;
   const pos = posAttr.array as Float32Array;
@@ -170,10 +186,12 @@ export function buildCreekWater(scene: Scene, q: ResolvedQuality): WaterHandle {
     mesh.material = material;
     old.dispose();
     quality = next;
+    if (renderer) renderer.transmissionResolutionScale = TRANSMISSION_SCALE[next];
   }
 
   const dispose = once(() => {
     disposed = true;
+    if (renderer) renderer.transmissionResolutionScale = 1.0;
     scene.remove(mesh);
     geo.dispose();
     material.dispose();

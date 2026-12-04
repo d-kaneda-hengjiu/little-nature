@@ -79,7 +79,7 @@ const SHRUB_HI = srgbHexToLinear(0x5a7550);
 
 describe('flora placement: determinism, counts and Low prefixes', () => {
   it('COUNTS match the design', () => {
-    expect(COUNTS.trees).toBe(9);
+    expect(COUNTS.trees).toBe(18);
     expect(COUNTS.shrubs).toBe(24);
     expect(COUNTS.treeCards).toBe(20000);
     expect(COUNTS.shrubCards).toBe(3600);
@@ -88,7 +88,7 @@ describe('flora placement: determinism, counts and Low prefixes', () => {
     expect(COUNTS.grass).toEqual({ high: 25000, low: 8000 });
     expect(COUNTS.wildflowers).toEqual({ high: 800, low: 300 });
     expect(COUNTS.pebbles).toBe(160);
-    expect(COUNTS.rocks).toBe(70);
+    expect(COUNTS.rocks).toBe(90);
   });
 
   /**
@@ -103,11 +103,11 @@ describe('flora placement: determinism, counts and Low prefixes', () => {
       fc.property(SEED, fc.integer({ min: 0, max: 24 }), (seed, n) => {
         const trees = placeTrees(seed);
         expect(placeTrees(seed)).toEqual(trees);
-        expect(trees).toHaveLength(9);
+        expect(trees).toHaveLength(18);
 
         const rocks = placeRocks(trees, seed);
         expect(placeRocks(trees, seed)).toEqual(rocks);
-        expect(rocks).toHaveLength(70);
+        expect(rocks).toHaveLength(90);
 
         const pebbles = placePebbles(seed);
         expect(placePebbles(seed)).toEqual(pebbles);
@@ -131,26 +131,8 @@ describe('flora placement: determinism, counts and Low prefixes', () => {
     );
   });
 
-  /**
-   * Feature: 02-procedural-flora-fauna, Property 3: Determinism, counts and Low prefixes
-   * Grass: deterministic, 25,000 blades, and placeGrass(seed, 8000) is the first 8,000.
-   * **Validates: Requirements 2.1, 2.2, 2.3**
-   */
-  it(
-    'Property 3: Determinism, counts and Low prefixes (grass)',
-    () => {
-      fc.assert(
-        fc.property(SEED, (seed) => {
-          const high = placeGrass(seed);
-          expect(high).toHaveLength(25000);
-          expect(placeGrass(seed)).toEqual(high);
-          expect(placeGrass(seed, COUNTS.grass.low)).toEqual(high.slice(0, 8000));
-        }),
-        RUNS,
-      );
-    },
-    HEAVY_TIMEOUT,
-  );
+  // Grass determinism, count and Low prefix moved to spec 05 Property 2
+  // (tests/pbt/floraBand.pbt.test.ts), which shares one generated set per run across all checks.
 
   /**
    * Feature: 02-procedural-flora-fauna, Property 3: Determinism, counts and Low prefixes

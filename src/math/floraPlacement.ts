@@ -104,7 +104,7 @@ const SHRUB_CARDS = SHRUB_COUNT * SHRUB.cardsPerShrub; // 3,600
 const CANOPY_HIGH = TREE_CARDS + SHRUB_CARDS; // 23,600
 
 export const COUNTS = Object.freeze({
-  trees: 9,
+  trees: 18,
   shrubs: SHRUB_COUNT, // same shrubs in High and Low; Low draws fewer cards per shrub
   treeCards: TREE_CARDS,
   shrubCards: SHRUB_CARDS,
@@ -113,7 +113,7 @@ export const COUNTS = Object.freeze({
   grass: Object.freeze({ high: 25000, low: 8000 }) as PlacementCounts,
   wildflowers: Object.freeze({ high: 800, low: 300 }) as PlacementCounts,
   pebbles: 160,
-  rocks: 70,
+  rocks: 90,
 } as const);
 
 export const SEEDS = Object.freeze({
@@ -167,9 +167,16 @@ const MIN_SINK = Object.freeze({ tree: 0.1, treeline: 0.3, shrub: 0.05 } as cons
 
 export const PEBBLE_MAX_D = 1.8; // distanceToCreek of every pebble (inside WATER_HALF_WIDTH 2.2)
 export const PEBBLE_TOP_MAX = WATER_Y - 0.045; // top below the lowest ripple trough
-export const GRASS_CENTER: readonly [number, number] = Object.freeze([-10, -12] as const);
-export const GRASS_RADIUS = 58;
-export const TREELINE_FOG_TINT = 0.55; // mix fraction toward the fog color
+export const TREELINE_FOG_TINT = 0.55; // minimum mix fraction toward the fog color (far silhouettes)
+export const TREELINE_FOG_TINT_NEAR = 0.3; // extra fog mix added for the nearest silhouettes (max 0.85)
+/**
+ * Minimum treeline corridor gap, measured from the footprint EDGE: corridorDistance(x, z) - sx >= 20.
+ * It supersedes CORRIDOR_CLEARANCE.treeline (6 + sx), which it strictly implies.
+ */
+export const TREELINE_MIN_GAP = 20;
+export const TREELINE_OUTER_RHO = 116; // ring a near candidate is pushed to (outer edge of [104, 116])
+export const TREELINE_HAZE_NEAR = 20; // gap at or below which the fog mix is maximal
+export const TREELINE_HAZE_FAR = 70; // gap at or beyond which the fog mix is TREELINE_FOG_TINT
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -249,6 +256,18 @@ export const TREE_ANCHORS: readonly TreeAnchor[] = Object.freeze([
   { id: 'f6', z: -50, side: -1, offset: 7.0, height: 11.0, crownR: 4.2 },
   { id: 'f7', z: 22, side: 1, offset: 9.0, height: 11.0, crownR: 4.0 },
   { id: 'f8', z: -64, side: 1, offset: 8.5, height: 12.0, crownR: 4.4 },
+  // Leg B refuge over corridor points 11-13, plus a creek-side framing tree.
+  { id: 'b1', z: -78, side: -1, offset: 32.0, height: 13.0, crownR: 5.0 },
+  { id: 'b2', z: -61, side: -1, offset: 36.0, height: 13.5, crownR: 5.2 },
+  { id: 'b3', z: -40, side: -1, offset: 38.0, height: 13.0, crownR: 5.0 },
+  { id: 'b4', z: -51, side: -1, offset: 25.0, height: 11.5, crownR: 4.4 },
+  // Leg B refuge over corridor points 15-17, plus a creek-side framing tree.
+  { id: 'c1', z: 4, side: -1, offset: 38.0, height: 13.0, crownR: 5.0 },
+  { id: 'c2', z: 26, side: -1, offset: 36.0, height: 13.5, crownR: 5.2 },
+  { id: 'c3', z: 46, side: -1, offset: 32.0, height: 12.5, crownR: 4.8 },
+  { id: 'c4', z: 15, side: -1, offset: 25.0, height: 11.5, crownR: 4.4 },
+  // Open-meadow prospect accent near corridor point 14.
+  { id: 'm1', z: -20, side: -1, offset: 18.0, height: 12.0, crownR: 4.8 },
 ] as const satisfies readonly TreeAnchor[]);
 
 /** Bounded per-tree jitter (multiplied by rnd() - 0.5, so the neutral rnd 0.5 gives the exact anchor). */
@@ -407,7 +426,7 @@ export function treeClearanceOk(t: TreeSpec): boolean {
 const NEUTRAL = (): number => 0.5;
 
 /**
- * The 9 trees (hero first, then f1..f8). Each tree draws one sub-seed from the main stream;
+ * The 18 trees in anchor order (hero, f1..f8, b1..b4, c1..c4, m1). Each tree draws one sub-seed from the main stream;
  * a jittered tree that fails any clearance falls back to its exact anchor.
  */
 export function placeTrees(seed: number = SEEDS.trees): readonly TreeSpec[] {
@@ -442,8 +461,12 @@ export function shelterOk(trees: readonly TreeSpec[]): boolean {
 // Ground layers: grass, wildflowers, pebbles, rocks
 // ---------------------------------------------------------------------------
 
-/** Attempt caps (multiples of the requested count). */
-const CAP = Object.freeze({ grass: 4, wildflowers: 60, pebbles: 20, rocks: 40 } as const);
+/**
+ * Attempt caps (multiples of the requested count). Band acceptance over the candidate rectangle
+ * measures ~0.25 for grass (expected ~4 attempts per blade, cap 8 = 2x margin) and ~0.059 for
+ * wildflowers (expected ~17 attempts per flower, cap 60 = 3.5x margin).
+ */
+const CAP = Object.freeze({ grass: 8, wildflowers: 60, pebbles: 20, rocks: 40 } as const);
 
 /** Fixed grounding sinks (see SINK table). Rocks and pebbles derive theirs from sy. */
 const SINK = Object.freeze({ grass: 0.04, wildflower: 0.03 } as const);
@@ -481,17 +504,56 @@ export function wildflowerPatch(x: number, z: number): number {
 const clearOfTrunks = (trees: readonly TreeSpec[], x: number, z: number, minDist: (t: TreeSpec) => number): boolean =>
   trees.every((t) => Math.hypot(x - t.x, z - t.z) >= minDist(t));
 
-/** Area-uniform point in the grass disk from two uniforms. */
-const diskPoint = (u1: number, u2: number): [number, number] => {
-  const r = GRASS_RADIUS * Math.sqrt(u1);
-  const th = TAU * u2;
-  return [GRASS_CENTER[0] + r * Math.cos(th), GRASS_CENTER[1] + r * Math.sin(th)];
+// ---------------------------------------------------------------------------
+// Corridor vegetation band (grass, wildflowers)
+// ---------------------------------------------------------------------------
+
+/** Full density within BAND_INNER units of the corridor polyline. */
+export const BAND_INNER = 10;
+/** Density reaches 0 by BAND_OUTER units from the corridor; smooth falloff, no hard edge. */
+export const BAND_OUTER = 22;
+/** Candidate z range spans the whole loop (inside the ±120 world with margin). */
+export const BAND_Z_MIN = -118;
+export const BAND_Z_MAX = 118;
+/** Candidate x half-range about the creek centerline cxOf(z), per z row. */
+export const BAND_X_HALF = 70;
+
+/** Corridor-band weight in [0, 1]: 1 - smoothstep(BAND_INNER, BAND_OUTER, corridorDistance). */
+export function bandDensity(x: number, z: number): number {
+  return 1 - smooth(BAND_INNER, BAND_OUTER, corridorDistance(x, z));
+}
+
+/** xz bounding box of the corridor vertices (the closed polyline lies inside it). */
+const CORRIDOR_BOX = Object.freeze({
+  xMin: Math.min(...CORRIDOR_POINTS.map((p) => p.x)),
+  xMax: Math.max(...CORRIDOR_POINTS.map((p) => p.x)),
+  zMin: Math.min(...CORRIDOR_POINTS.map((p) => p.z)),
+  zMax: Math.max(...CORRIDOR_POINTS.map((p) => p.z)),
+});
+
+/**
+ * Exact fast reject: the distance to the corridor box is a lower bound of corridorDistance, so a
+ * candidate at least BAND_OUTER from the box has bandDensity 0. Skips the polyline scan only;
+ * placement output is identical to testing bandDensity directly.
+ */
+const outsideBand = (x: number, z: number): boolean => {
+  const dx = Math.max(CORRIDOR_BOX.xMin - x, 0, x - CORRIDOR_BOX.xMax);
+  const dz = Math.max(CORRIDOR_BOX.zMin - z, 0, z - CORRIDOR_BOX.zMax);
+  return dx * dx + dz * dz >= BAND_OUTER * BAND_OUTER;
+};
+
+/** Band candidate from two uniforms: z across the loop, x about the creek centerline. */
+const bandPoint = (uz: number, ux: number): [number, number] => {
+  const z = lerp(BAND_Z_MIN, BAND_Z_MAX, uz);
+  return [cxOf(z) + (2 * ux - 1) * BAND_X_HALF, z];
 };
 
 /**
- * Grass blades (25,000 High; Low draws the first 8,000). Area-uniform disk of radius 58 around
- * (-10, -12), land rule `isVegetationAllowed(x, z, 2.4)`, yaw-only rotation, sx = sz.
- * Every attempt consumes exactly 6 rng() calls.
+ * Grass blades (25,000 High; Low draws the first 8,000) in the corridor band around the whole
+ * loop. Land rule `isVegetationAllowed(x, z, 2.4)`, accepted with probability bandDensity(x, z),
+ * yaw-only rotation, sx = sz. Every attempt consumes exactly 6 rng() calls (z, x, yaw, width,
+ * height, acceptance), so Low is an exact prefix of High. The color jitter reuses the acceptance
+ * uniform as ua / density, which is uniform in [0, 1) given acceptance.
  */
 export function placeGrass(seed: number = SEEDS.grass, count: number = COUNTS.grass.high): readonly Instance[] {
   const rng = mulberry32(seed);
@@ -500,15 +562,19 @@ export function placeGrass(seed: number = SEEDS.grass, count: number = COUNTS.gr
     CAP.grass,
     rng,
     (r) => {
-      const [x, z] = diskPoint(r(), r());
+      const [x, z] = bandPoint(r(), r());
       const yaw = TAU * r();
       const uw = r();
       const uh = r();
-      const uc = r();
+      const ua = r();
+      if (outsideBand(x, z)) return null;
       if (!isVegetationAllowed(x, z, CLEARANCE.grass)) return null;
-      const d = distanceToCreek(x, z);
+      const d = corridorDistance(x, z);
+      const density = 1 - smooth(BAND_INNER, BAND_OUTER, d);
+      if (!(ua < density)) return null;
+      const uc = ua / density;
       const w = 0.8 + 0.5 * uw;
-      const h = 0.7 + 0.6 * uh * (0.6 + 0.4 * smooth(4.6, 12, d)); // taller away from the bank
+      const h = 0.7 + 0.6 * uh * (0.6 + 0.4 * smooth(2, 10, d)); // taller away from the path
       const color = scaleRGB(mixRGB(GRASS_DRY, GRASS_LUSH, grassLushness(x, z)), 0.9 + 0.2 * uc);
       return { x, y: terrainH(x, z) - SINK.grass, z, yaw, pitch: 0, roll: 0, sx: w, sy: h, sz: w, color };
     },
@@ -517,9 +583,9 @@ export function placeGrass(seed: number = SEEDS.grass, count: number = COUNTS.gr
 }
 
 /**
- * Wildflowers (800 High; Low draws the first 300). Same disk as grass, clearance 2.8, at least
- * 2.0 from every trunk base, clumped patch acceptance, pastel colors with channels in [0.5, 1].
- * Every attempt consumes exactly 8 rng() calls.
+ * Wildflowers (800 High; Low draws the first 300). Same band candidates as grass, clearance 2.8,
+ * at least 2.0 from every trunk base, accepted with bandDensity(x, z) * wildflowerPatch(x, z)
+ * (clumped), pastel colors with channels in [0.5, 1]. Every attempt consumes exactly 8 rng() calls.
  */
 export function placeWildflowers(
   trees: readonly TreeSpec[],
@@ -532,16 +598,18 @@ export function placeWildflowers(
     CAP.wildflowers,
     rng,
     (r) => {
-      const [x, z] = diskPoint(r(), r());
+      const [x, z] = bandPoint(r(), r());
       const up = r();
       const us = r();
       const uh = r();
       const yaw = TAU * r();
       const pick = Math.min(WILDFLOWER_PALETTE.length - 1, Math.floor(r() * WILDFLOWER_PALETTE.length));
       const uc = r();
+      if (outsideBand(x, z)) return null;
       if (!isVegetationAllowed(x, z, CLEARANCE.wildflower)) return null;
       if (!clearOfTrunks(trees, x, z, () => 2.0)) return null;
-      if (!(up < wildflowerPatch(x, z))) return null;
+      if (!(up < wildflowerPatch(x, z))) return null; // cheap patch test before the corridor scan
+      if (!(up < wildflowerPatch(x, z) * bandDensity(x, z))) return null;
       const sy = 0.35 + 0.25 * us;
       const head = 0.8 + 0.4 * uh;
       const color = scaleRGB(WILDFLOWER_PALETTE[pick]!, 0.92 + 0.16 * uc, 0.5, 1);
@@ -582,7 +650,7 @@ export function placePebbles(seed: number = SEEDS.pebbles): readonly Instance[] 
 }
 
 /**
- * Shoreline rocks (70): creek distance in [2.6, 5.5], clearance 0.4, at least flareRadius + 0.8
+ * Shoreline rocks (90): creek distance in [2.6, 5.5], clearance 0.4, at least flareRadius + 0.8
  * from every trunk base, sink min(0.15, 0.35 * sy). Every attempt consumes exactly 10 rng() calls.
  */
 export function placeRocks(trees: readonly TreeSpec[], seed: number = SEEDS.rocks): readonly Instance[] {
@@ -910,10 +978,22 @@ function squareRingPoint(p: number, rho: number): [number, number] {
 }
 
 /**
+ * Fog-mix fraction of a treeline silhouette with corridor gap `gap` (= corridorDistance - sx):
+ * 0.55 + 0.30 (1 - smoothstep(20, 70, gap)). In [0.55, 0.85], non-increasing in the gap, so nearer
+ * silhouettes dissolve further into the haze.
+ */
+export function treelineFogMix(gap: number): number {
+  return TREELINE_FOG_TINT + TREELINE_FOG_TINT_NEAR * (1 - smooth(TREELINE_HAZE_NEAR, TREELINE_HAZE_FAR, gap));
+}
+
+/**
  * Distant treeline (90 silhouettes) on the square ring with Chebyshev radius in [104, 116].
  * The perimeter slot advances with every attempt (rejected slots near the creek are skipped and the
  * ring wraps), footprint sx = sz in [3, 5], height in [8, 14], yaw-only. Grounding uses the
- * footprint rule minus 0.30; colors are mixed 55 % toward the fog color.
+ * footprint rule minus 0.30.
+ * Push-and-haze rule: a candidate whose footprint edge is closer than TREELINE_MIN_GAP to the
+ * corridor is moved outward to TREELINE_OUTER_RHO on the same perimeter fraction and rejected if it
+ * still violates the gap. The color is mixed toward the fog by treelineFogMix(gap).
  * Every attempt consumes exactly 6 rng() calls.
  */
 export function placeTreeline(seed: number = SEEDS.treeline): readonly Instance[] {
@@ -933,11 +1013,13 @@ export function placeTreeline(seed: number = SEEDS.treeline): readonly Instance[
       const sy = lerp(8, 14, r());
       const yaw = TAU * r();
       const uc = r();
-      const [x, z] = squareRingPoint(p, rho);
+      let [x, z] = squareRingPoint(p, rho);
+      if (corridorDistance(x, z) - sx < TREELINE_MIN_GAP) [x, z] = squareRingPoint(p, TREELINE_OUTER_RHO);
       if (!isVegetationAllowed(x, z, CLEARANCE.treeline + sx)) return null;
-      if (corridorDistance(x, z) < CORRIDOR_CLEARANCE.treeline + sx) return null;
+      const gap = corridorDistance(x, z) - sx;
+      if (gap < TREELINE_MIN_GAP) return null; // hard guard after the push
       const y = footprintMinHeight(x, z, sx) - MIN_SINK.treeline;
-      const base = mixRGB(SAGE_FAR[accepted % SAGE_FAR.length]!, FOG_COLOR, TREELINE_FOG_TINT);
+      const base = mixRGB(SAGE_FAR[accepted % SAGE_FAR.length]!, FOG_COLOR, treelineFogMix(gap));
       const color = scaleRGB(base, 0.94 + 0.12 * uc);
       accepted++;
       return { x, y, z, yaw, pitch: 0, roll: 0, sx, sy, sz: sx, color };

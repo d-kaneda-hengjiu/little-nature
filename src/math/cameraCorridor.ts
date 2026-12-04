@@ -43,19 +43,51 @@ export const CORRIDOR_POINTS: readonly CorridorPoint[] = Object.freeze([
   creekPt(-70, 0, 3.4, false),
   creekPt(-82, -6, 3.6, false),
   creekPt(-86, -16, 3.8, false),
-  creekPt(-80, -26, 4.0, false),
-  creekPt(-62, -30, 4.0, false),
-  creekPt(-40, -32, 4.0, false), // open meadow prospect
-  creekPt(-18, -32, 4.0, false),
-  creekPt(4, -32, 4.0, false),
-  creekPt(26, -30, 4.0, false),
-  creekPt(46, -26, 3.8, false),
+  creekPt(-80, -26, 4.0, true), // leg B refuge (points 11-13)
+  creekPt(-62, -30, 4.0, true),
+  creekPt(-40, -32, 4.0, true),
+  creekPt(-18, -32, 4.0, false), // open meadow prospect
+  creekPt(4, -32, 4.0, true), // leg B refuge (points 15-17)
+  creekPt(26, -30, 4.0, true),
+  creekPt(46, -26, 3.8, true),
   creekPt(58, -16, 3.6, false),
   creekPt(56, -6, 3.4, false),
 ]);
 
 const N = CORRIDOR_POINTS.length;
 const pt = (i: number): CorridorPoint => CORRIDOR_POINTS[((i % N) + N) % N]!;
+
+/** Maximal run of consecutive sheltered corridor points. Indices are inclusive; a run may wrap (startIndex > endIndex). */
+export interface ShelteredRun {
+  readonly startIndex: number;
+  readonly endIndex: number;
+}
+
+function computeShelteredRuns(): readonly ShelteredRun[] {
+  const runs: ShelteredRun[] = [];
+  // Every point sheltered: one run covering the loop, starting at index 0.
+  if (CORRIDOR_POINTS.every((p) => p.sheltered)) {
+    return Object.freeze([Object.freeze({ startIndex: 0, endIndex: N - 1 })]);
+  }
+  for (let i = 0; i < N; i++) {
+    // A run starts at a sheltered point whose predecessor (mod N) is not sheltered.
+    if (!pt(i).sheltered || pt(i - 1).sheltered) continue;
+    let j = i;
+    while (pt(j + 1).sheltered) j++;
+    runs.push(Object.freeze({ startIndex: i, endIndex: j % N }));
+  }
+  return Object.freeze(runs);
+}
+
+const SHELTERED_RUNS = computeShelteredRuns();
+
+/**
+ * Maximal runs of consecutive sheltered points, ordered by startIndex.
+ * For the current corridor: [{3,6}, {11,13}, {15,17}] (none wraps).
+ */
+export function shelteredRuns(): readonly ShelteredRun[] {
+  return SHELTERED_RUNS;
+}
 
 const bootPt = pt(CORRIDOR_BOOT_INDEX);
 export const CORRIDOR_BOOT: {

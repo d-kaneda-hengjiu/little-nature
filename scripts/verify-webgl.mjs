@@ -7,11 +7,24 @@
 // Also prints a box-counting fractal dimension estimate per shot; that report never fails the run.
 // Then runs the spec 03 glide checks: passive glide, reduced-motion Window_View (with a
 // `high-window` capture) and resume, each 120 driven frames at 50 ms steps.
+//
+// Then runs the spec 05 checks (Requirements 2.1, 2.2, 3.5, 10.4-10.6): vegetation coverage shots
+// at sampled corridor points (green-detail ratio, hard grass edge, budgets) at High and Low, and a
+// scripted manual walk driven by synthetic keyboard and pointer events (forward motion, drag look,
+// trunk push-out, band boundary, idle return to the glide). Corridor points, spline, trunk
+// obstacles and corridor distance come from the real src/math modules, bundled on the fly with
+// rolldown and injected into the page as window.__lnMath (the app bundle and AppContract are untouched).
+//
+// `--budget` (spec 05, Requirement 2.3-2.6) replaces all of the above with a measurement run:
+// it adds an escalating synthetic triangle load to the real scene at High and Low, times
+// synchronized frames, and reports the sustainable triangle count and a proposed shipped budget.
+// It never changes the enforced budgets. The log is also written to tmp/budget.log.
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { build } from 'rolldown';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_HTML = resolve(ROOT, 'dist/index.html');
@@ -67,6 +80,37 @@ const WINDOW_POS_TOL = 1e-3;
 const WINDOW_ANGLE_TOL_DEG = 0.01;
 const EXPOSURE_BASELINE = 0.72;
 const EXPOSURE_TOL = 1e-6;
+
+// Budget measurement mode (spec 05, Task 1.1). Opt-in via `--budget`; the default run ignores it.
+const BUDGET_MODE = process.argv.includes('--budget');
+const BUDGET_LOG = resolve(ROOT, 'tmp/budget.log');
+/** A typical laptop window; DPR 2 is clamped to the shipped 1.75 cap by main.ts. */
+const BUDGET_VIEWPORT = { width: 1440, height: 900 };
+const BUDGET_DPR = 2;
+/** 60 fps with 40 % headroom: a frame must finish within 60 % of 16.67 ms. */
+const BUDGET_TARGET_MS = (1000 / 60) * 0.6;
+/** Weaker integrated GPUs are assumed this many times slower than the dev machine (design.md). */
+const BUDGET_SAFETY_FACTOR = 3;
+const BUDGET_DEV_MACHINE = 'Apple M5';
+/** Synthetic blade: 3 stacked quads = 6 triangles, like a spec 02 grass blade. */
+const BUDGET_TRIS_PER_BLADE = 6;
+/** Synthetic triangles submitted per draw (before the shadow and transmission passes repeat it). */
+const BUDGET_STEPS = [0, 100_000, 200_000, 400_000, 600_000, 800_000, 1_200_000, 1_600_000, 2_400_000, 3_200_000, 4_800_000];
+const BUDGET_MAX_SYNTHETIC = BUDGET_STEPS[BUDGET_STEPS.length - 1];
+const BUDGET_BISECT_ITERS = 4;
+const BUDGET_WARMUP_FRAMES = 8;
+const BUDGET_TIMED_FRAMES = 90;
+const TRANSMISSION_FINDING = [
+  'Transmission pass (three r187, WebGLRenderer.js): renderTransmissionPass(opaqueObjects, ..., camera)',
+  '  re-renders every opaque object with the same camera as the main pass (line 1795); the only',
+  '  per-object filter in both passes is object.layers.test(camera.layers) (lines 1877, 2104, 2158), and no',
+  '  callback runs between the two passes, so there is no clean per-object opt-out: a mesh cannot be in',
+  '  the main image but skipped by the transmission re-render.',
+  '  renderer.transmissionResolutionScale (lines 298, 2057) only scales the transmission render target, so it',
+  '  saves fill rate but leaves submitted geometry and renderer.info.triangles unchanged.',
+  '  Decision D2: keep transmission in High (Requirement 2.6); Low uses MeshStandardMaterial water and has',
+  '  no transmission pass.',
+];
 
 /**
  * Runs `frames` driven frames in the page: startLoop() (Driven_Mode on, `last` reset so the first
@@ -244,6 +288,875 @@ async function runGlideChecks(page) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Spec 05: corridor coverage shots and the scripted manual walk
+// ---------------------------------------------------------------------------------------------
+
+/** Corridor control points sampled for coverage: leg A (2, 5), the far turn, leg B and the near turn. */
+const COVERAGE_POINTS = [2, 5, 8, 10, 12, 14, 16, 18];
+/**
+ * Green-detail ratio (design.md, Verifier): over the lower 55 % of the frame, the fraction of pixels
+ * that are green-dominant (G > 1.04 R and G > 1.04 B) AND sit on visible detail (Sobel magnitude of
+ * the 0-255 luma above 40). Measured on the raw drawing buffer (gl.readPixels, no JPEG artifacts)
+ * at full resolution. Flat green fog or a bare lawn has little gradient; blades, leaves and shrubs
+ * have a lot. Bare leg-B shots measured 0.057-0.074 in the design probe, vegetated shots 0.20-0.60.
+ */
+const GREEN_DETAIL_MIN = 0.12;
+/**
+ * The threshold is calibrated on High (the design probe's bare/vegetated numbers are High shots).
+ * Low draws an 8,000-blade prefix of the 25,000 High blades (32 % density), so its ratio is only
+ * reported; Low shots still get the hard-edge and budget checks.
+ */
+const GREEN_DETAIL_GATED = new Set(['high']);
+const GREEN_DOMINANCE = 1.04;
+const SOBEL_DETAIL_MIN = 40;
+const COVERAGE_LOWER_FRACTION = 0.55;
+/**
+ * Hard grass edge (design.md): the lower region is split into 10-px horizontal bands and the
+ * green-detail ratio is computed per band. A disk-style hard edge shows up as adjacent bands where
+ * one is dense (> 0.3) and the other is bare (< 0.03). Checked in both directions.
+ */
+const EDGE_BAND_PX = 10;
+const EDGE_DENSE = 0.3;
+const EDGE_BARE = 0.03;
+
+// Manual walk (design.md, Verifier; Requirement 10.6). Every value below that has a source of truth
+// in src/math is read from the injected bundle instead; these are only test-script settings.
+const WALK_STEP_MS = 50;
+const WALK_QUALITY = 'low'; // the kinematics are quality-independent; Low keeps SwiftShader runs short
+const WALK_FORWARD_FRAMES = 40; // 2 s holding W
+const WALK_MIN_FORWARD = 1.0;
+const WALK_STOP_FRAMES = 40; // after key-up: 1 s decelerate + 1 s hold; manual mode stays put
+const WALK_STILL_MAX = 1e-3; // max displacement in the hold second (auto would glide ~0.6 units)
+const WALK_DRAG_PX = 100; // total horizontal drag
+const WALK_DRAG_FRAMES = 10;
+const WALK_MIN_DRAG_YAW = 0.2; // rad (100 px x 0.004 rad/px = 0.4 rad expected)
+const WALK_STEER_PX_MAX = 30; // per-frame steering drag (30 px x 0.004 = 0.12 rad < 9 deg/frame cap)
+const WALK_TRUNK_PRESS_S = 3; // keep pushing into the trunk after reaching it
+const WALK_TRUNK_REACH_TOL = 0.3; // final distance must be within radius + this (actually reached)
+const WALK_BAND_MAX_S = 30;
+const WALK_BAND_PRESS_S = 3;
+const WALK_BAND_MIN_REACH = 15; // must actually reach the boundary zone (limit 16)
+const WALK_IDLE_EXTRA_S = 60; // return budget after the idle timeout (a 180 deg rejoin takes ~22.5 s)
+const WALK_RESUME_S = 3; // glide frames checked after the rejoin
+const WALK_ON_SPLINE_TOL = 1e-3; // xz distance to the spline and y to the guarded height
+const WALK_MAX_FRAME_MOVE = 0.15; // units per 50 ms frame (3 u/s; walk 1.2, rejoin <= 1.5 + glide 0.65)
+const WALK_ROT_EPS_DEG = 1e-3;
+const WALK_RESUME_MIN = 0.5; // units glided in WALK_RESUME_S after the rejoin (cruise is 0.50-0.65 u/s)
+
+const VIRTUAL_MATH_ENTRY = '\0verify-webgl-math';
+/** Bundles the pure math modules (no three, no DOM) into an IIFE exposing window.__lnMath. */
+async function bundleMath() {
+  const ts = (p) => JSON.stringify(resolve(ROOT, p));
+  const entrySource = [
+    `export { CORRIDOR_POINTS, corridorDistance, corridorNearest, sampleCorridor } from ${ts('src/math/cameraCorridor.ts')};`,
+    `export { buildCameraSpline, knotArc, KNOTS_PER_SEGMENT, LOOK_AHEAD, GAZE_DROP, sampleSplineByArc, splineTangent } from ${ts('src/math/cameraMath.ts')};`,
+    `export { guardedPosition, VIEW_RATE_MAX, MAX_DT } from ${ts('src/math/rigMath.ts')};`,
+    `export { buildTrunkObstacles, nearestArc, MANUAL_BAND_LIMIT, MANUAL_BAND_TOL, MANUAL_IDLE_S, RETURN_RAMP_S, MANUAL_WALK_SPEED } from ${ts('src/math/manualCamera.ts')};`,
+    `export { placeTrees } from ${ts('src/math/floraPlacement.ts')};`,
+  ].join('\n');
+  const result = await build({
+    input: VIRTUAL_MATH_ENTRY,
+    cwd: ROOT,
+    write: false,
+    logLevel: 'warn',
+    plugins: [
+      {
+        name: 'verify-webgl-math',
+        resolveId(id) {
+          return id === VIRTUAL_MATH_ENTRY ? id : null;
+        },
+        load(id) {
+          return id === VIRTUAL_MATH_ENTRY ? entrySource : null;
+        },
+      },
+    ],
+    output: { format: 'iife', name: '__lnMath' },
+  });
+  const chunk = result.output.find((o) => o.type === 'chunk');
+  if (!chunk) throw new Error('rolldown produced no chunk for the math bundle');
+  if (/from\s*["']three["']|require\(["']three["']\)/.test(chunk.code)) throw new Error('math bundle pulled in three');
+  return chunk.code;
+}
+
+/**
+ * Coverage shots (Requirements 2.1, 2.2, 3.5, 10.4, 10.5). With the loop stopped the rig writes
+ * nothing, so each manual pose survives the render. The pose is the glide's own view at corridor
+ * point i: the guarded spline position at that control point's knot, looking at the guarded point
+ * LOOK_AHEAD further along the arc, GAZE_DROP lower (the rig's Look_Target).
+ */
+async function captureCoverage(page) {
+  return page.evaluate(
+    async (o) => {
+      const app = window.__app;
+      const M = window.__lnMath;
+      if (!M) throw new Error('window.__lnMath is missing');
+      app.stopLoop();
+      const cam = app.camera;
+      const gl = app.renderer.getContext();
+      const spline = M.buildCameraSpline();
+      const W = gl.drawingBufferWidth;
+      const H = gl.drawingBufferHeight;
+      const px = new Uint8Array(W * H * 4);
+
+      /** Green-detail metrics of the current drawing buffer (read in the render task). */
+      function analyze() {
+        gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        // Flip to top-down rows; luma and green-dominance per pixel.
+        const luma = new Float32Array(W * H);
+        const green = new Uint8Array(W * H);
+        for (let y = 0; y < H; y++) {
+          const src = (H - 1 - y) * W * 4;
+          for (let x = 0; x < W; x++) {
+            const i = src + x * 4;
+            const r = px[i], g = px[i + 1], b = px[i + 2];
+            const j = y * W + x;
+            luma[j] = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            green[j] = g > o.dominance * r && g > o.dominance * b ? 1 : 0;
+          }
+        }
+        const y0 = Math.max(1, Math.floor(H * (1 - o.lowerFraction)));
+        const bands = [];
+        let hits = 0;
+        let total = 0;
+        let bandHits = 0;
+        let bandTotal = 0;
+        for (let y = y0; y < H - 1; y++) {
+          for (let x = 1; x < W - 1; x++) {
+            const i = y * W + x;
+            total++;
+            bandTotal++;
+            if (green[i]) {
+              const tl = luma[i - W - 1], tc = luma[i - W], tr = luma[i - W + 1];
+              const ml = luma[i - 1], mr = luma[i + 1];
+              const bl = luma[i + W - 1], bc = luma[i + W], br = luma[i + W + 1];
+              const gx = tr + 2 * mr + br - tl - 2 * ml - bl;
+              const gy = bl + 2 * bc + br - tl - 2 * tc - tr;
+              if (Math.hypot(gx, gy) > o.sobelMin) {
+                hits++;
+                bandHits++;
+              }
+            }
+          }
+          if ((y - y0 + 1) % o.bandPx === 0) {
+            bands.push(bandHits / bandTotal);
+            bandHits = 0;
+            bandTotal = 0;
+          }
+        }
+        if (bandTotal > 0) bands.push(bandHits / bandTotal);
+        let maxJump = 0;
+        let hardEdges = 0;
+        for (let k = 1; k < bands.length; k++) {
+          const a = bands[k - 1], b = bands[k];
+          maxJump = Math.max(maxJump, Math.abs(a - b));
+          if (Math.max(a, b) > o.dense && Math.min(a, b) < o.bare) hardEdges++;
+        }
+        return {
+          ratio: hits / total,
+          bandMin: Math.min(...bands),
+          bandMax: Math.max(...bands),
+          maxJump,
+          hardEdges,
+        };
+      }
+
+      const shots = [];
+      let t = 50_000;
+      for (const q of o.qualities) {
+        app.setQuality(q);
+        for (const i of o.points) {
+          const arc = M.knotArc(spline, i * M.KNOTS_PER_SEGMENT);
+          const p = M.guardedPosition(spline, arc);
+          const a = M.guardedPosition(spline, arc + M.LOOK_AHEAD);
+          cam.position.set(p.x, p.y, p.z);
+          cam.lookAt(a.x, a.y - M.GAZE_DROP, a.z);
+          cam.updateMatrixWorld();
+          app.stepFrame((t += 1000));
+          const metrics = analyze(); // same task as the render, before the buffer is cleared
+          const dataUrl = app.renderer.domElement.toDataURL('image/jpeg', 0.85);
+          const m = app.getMetrics();
+          const cp = M.CORRIDOR_POINTS[i];
+          shots.push({
+            quality: q,
+            resolved: m.quality,
+            point: i,
+            corridor: [cp.x, cp.y, cp.z],
+            position: [p.x, p.y, p.z],
+            target: [a.x, a.y - M.GAZE_DROP, a.z],
+            drawCalls: m.drawCalls,
+            triangles: m.triangles,
+            glError: gl.getError(),
+            ...metrics,
+            dataUrl,
+          });
+        }
+      }
+      return { size: [W, H], shots };
+    },
+    {
+      qualities: QUALITIES,
+      points: COVERAGE_POINTS,
+      dominance: GREEN_DOMINANCE,
+      sobelMin: SOBEL_DETAIL_MIN,
+      lowerFraction: COVERAGE_LOWER_FRACTION,
+      bandPx: EDGE_BAND_PX,
+      dense: EDGE_DENSE,
+      bare: EDGE_BARE,
+    },
+  );
+}
+
+function reportCoverage(r) {
+  console.log(`[coverage] drawing buffer ${r.size.join('x')}; lower ${Math.round(COVERAGE_LOWER_FRACTION * 100)}% analyzed`);
+  for (const s of r.shots) {
+    const nn = String(s.point).padStart(2, '0');
+    const name = `coverage-p${nn}-${s.quality}`;
+    writeFileSync(resolve(SHOTS_DIR, `${name}.jpg`), Buffer.from(s.dataUrl.split(',')[1] ?? '', 'base64'));
+    const callBudget = DRAW_CALL_BUDGET[s.quality];
+    const triBudget = TRIANGLE_BUDGET[s.quality];
+    console.log(
+      `[${name}] corridor=(${s.corridor.map((v) => v.toFixed(2)).join(', ')}) ` +
+        `greenDetail=${s.ratio.toFixed(3)}${GREEN_DETAIL_GATED.has(s.quality) ? `/${GREEN_DETAIL_MIN}` : ' (report only)'} bands=[${s.bandMin.toFixed(3)}..${s.bandMax.toFixed(3)}] ` +
+        `maxBandJump=${s.maxJump.toFixed(3)} hardEdges=${s.hardEdges} ` +
+        `drawCalls=${s.drawCalls}/${callBudget} triangles=${s.triangles}/${triBudget} -> tmp/shots/${name}.jpg`,
+    );
+    if (s.resolved !== s.quality) failures.push(`${name}: resolved quality ${s.resolved}`);
+    if (s.glError !== 0) failures.push(`${name}: gl.getError() = 0x${s.glError.toString(16)}`);
+    if (GREEN_DETAIL_GATED.has(s.quality) && !(s.ratio >= GREEN_DETAIL_MIN)) {
+      failures.push(`${name}: green-detail ratio ${s.ratio.toFixed(3)} below ${GREEN_DETAIL_MIN}`);
+    }
+    if (s.hardEdges > 0) {
+      failures.push(`${name}: ${s.hardEdges} hard grass edge(s) (adjacent bands > ${EDGE_DENSE} and < ${EDGE_BARE})`);
+    }
+    if (!(s.drawCalls > 0) || !(s.triangles > 0)) failures.push(`${name}: nothing drawn`);
+    if (!(s.drawCalls <= callBudget)) failures.push(`${name}: ${s.drawCalls} draw calls exceed budget ${callBudget}`);
+    if (!(s.triangles <= triBudget)) failures.push(`${name}: ${s.triangles} triangles exceed budget ${triBudget}`);
+  }
+}
+
+/**
+ * Scripted manual walk (Requirement 10.6). One synchronous page.evaluate(): startLoop() (driven,
+ * first delta 0), then synthetic KeyboardEvent / PointerEvent dispatches interleaved with
+ * stepFrame() calls 50 ms apart, so no rAF callback interleaves. The rig's mode is not on the
+ * AppContract, so it is inferred from the pose: manual mode holds still without input (the glide
+ * would not), and the return to `auto` is the first frame back on the guarded spline.
+ */
+async function runManualWalk(page) {
+  return page.evaluate(
+    (o) => {
+      const app = window.__app;
+      const M = window.__lnMath;
+      if (!M) throw new Error('window.__lnMath is missing');
+      const cam = app.camera;
+      const canvas = app.renderer.domElement;
+      const gl = app.renderer.getContext();
+      const spline = M.buildCameraSpline();
+      const obstacles = M.buildTrunkObstacles(M.placeTrees());
+      const dt = o.stepMs / 1000;
+      const capDeg = (M.VIEW_RATE_MAX * dt * 180) / Math.PI + o.rotEpsDeg;
+      const bandHard = M.MANUAL_BAND_LIMIT + M.MANUAL_BAND_TOL;
+      app.setQuality(o.quality);
+
+      function angles() {
+        const { x, y, z, w } = cam.quaternion;
+        return {
+          yaw: Math.atan2(2 * (x * z + w * y), 1 - 2 * (x * x + y * y)),
+          pitch: Math.asin(-Math.max(-1, Math.min(1, 2 * (y * z - w * x)))),
+          roll: Math.atan2(2 * (x * y + w * z), 1 - 2 * (x * x + z * z)),
+        };
+      }
+      const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+      const key = (type, code) =>
+        document.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }));
+      const rect = canvas.getBoundingClientRect();
+      const ptr = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, id: 41 };
+      const pointer = (type, x, y) =>
+        canvas.dispatchEvent(
+          new PointerEvent(type, {
+            pointerId: ptr.id,
+            pointerType: 'mouse',
+            isPrimary: true,
+            button: type === 'pointermove' ? -1 : 0,
+            buttons: type === 'pointerup' ? 0 : 1,
+            clientX: x,
+            clientY: y,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      function dragBy(dx, dy) {
+        ptr.x += dx;
+        ptr.y += dy;
+        pointer('pointermove', ptr.x, ptr.y);
+      }
+
+      // Per-frame stats over the whole walk.
+      let t = performance.now();
+      let maxRoll = 0;
+      let glError = 0;
+      let prevPos = null;
+      let prevQ = null;
+      let lastMove = 0;
+      let lastRotDeg = 0;
+      let minTrunkGap = Infinity; // min over frames and obstacles of distance - radius
+      let maxBand = 0;
+      function frame() {
+        app.stepFrame((t += o.stepMs));
+        const p = cam.position;
+        maxRoll = Math.max(maxRoll, Math.abs(angles().roll));
+        lastMove = prevPos ? p.distanceTo(prevPos) : 0;
+        lastRotDeg = prevQ ? (2 * Math.acos(Math.min(1, Math.abs(prevQ.dot(cam.quaternion)))) * 180) / Math.PI : 0;
+        prevPos = p.clone();
+        prevQ = cam.quaternion.clone();
+        for (const ob of obstacles) minTrunkGap = Math.min(minTrunkGap, Math.hypot(p.x - ob.x, p.z - ob.z) - ob.radius);
+        maxBand = Math.max(maxBand, M.corridorDistance(p.x, p.z));
+        const e = gl.getError();
+        if (e !== 0 && glError === 0) glError = e;
+      }
+      /** Per-frame drag toward a world yaw (closed loop on the written camera yaw). */
+      function steerTo(yaw) {
+        const d = wrap(yaw - angles().yaw);
+        const px = Math.max(-o.steerPxMax, Math.min(o.steerPxMax, d / 0.004));
+        if (Math.abs(px) > 1e-3) dragBy(px, 0);
+      }
+      /** Camera-forward yaw that heads from the camera toward (x, z): forward = (-sin yaw, -cos yaw). */
+      const yawToward = (x, z) => Math.atan2(-(x - cam.position.x), -(z - cam.position.z));
+
+      app.startLoop();
+      frame(); // delta 0: the rig writes its auto pose
+      const out = {};
+
+      // 1. Forward: hold W for 2 s.
+      const a0 = angles();
+      const p0 = cam.position.clone();
+      key('keydown', 'KeyW');
+      for (let i = 0; i < o.forwardFrames; i++) frame();
+      key('keyup', 'KeyW');
+      const p1 = cam.position.clone();
+      const fwd = { x: -Math.sin(a0.yaw), z: -Math.cos(a0.yaw) };
+      out.forward = {
+        displacement: p1.distanceTo(p0),
+        along: (p1.x - p0.x) * fwd.x + (p1.z - p0.z) * fwd.z,
+        dy: p1.y - p0.y,
+      };
+      // Released: decelerate (0.5 s), then manual mode must hold still (no glide).
+      for (let i = 0; i < o.stopFrames / 2; i++) frame();
+      const p2 = cam.position.clone();
+      for (let i = 0; i < o.stopFrames / 2; i++) frame();
+      out.forward.holdDrift = cam.position.distanceTo(p2);
+
+      // 2. Drag look: 100 px to the right over 10 frames (grab style: yaw increases).
+      const yawBefore = angles().yaw;
+      const rollBeforeDrag = maxRoll;
+      pointer('pointerdown', ptr.x, ptr.y);
+      for (let i = 0; i < o.dragFrames; i++) {
+        dragBy(o.dragPx / o.dragFrames, 0);
+        frame();
+      }
+      pointer('pointerup', ptr.x, ptr.y);
+      frame();
+      out.drag = { yawChange: wrap(angles().yaw - yawBefore), roll: Math.max(rollBeforeDrag, maxRoll) };
+
+      // 3. Trunk: walk straight into the nearest trunk inside the walkable band.
+      let target = null;
+      for (const ob of obstacles) {
+        if (M.corridorDistance(ob.x, ob.z) > M.MANUAL_BAND_LIMIT - 1) continue;
+        const d = Math.hypot(ob.x - cam.position.x, ob.z - cam.position.z);
+        if (!target || d < target.d) target = { ...ob, d };
+      }
+      if (!target) throw new Error('manual walk: no trunk obstacle inside the walkable band');
+      pointer('pointerdown', ptr.x, ptr.y);
+      for (let i = 0; i < 20; i++) {
+        steerTo(yawToward(target.x, target.z)); // turn in place first
+        frame();
+      }
+      key('keydown', 'KeyW');
+      const trunkGapBefore = minTrunkGap;
+      minTrunkGap = Infinity;
+      let reachedAt = null;
+      const trunkMaxFrames = Math.ceil((target.d / M.MANUAL_WALK_SPEED + 4 + o.trunkPressS) / dt);
+      for (let i = 0; i < trunkMaxFrames; i++) {
+        steerTo(yawToward(target.x, target.z));
+        frame();
+        const g = Math.hypot(cam.position.x - target.x, cam.position.z - target.z) - target.radius;
+        if (reachedAt === null && g <= o.trunkReachTol) reachedAt = i;
+        if (reachedAt !== null && i - reachedAt >= o.trunkPressS / dt) break;
+      }
+      const finalGap = Math.hypot(cam.position.x - target.x, cam.position.z - target.z) - target.radius;
+      out.trunk = {
+        target: { x: target.x, z: target.z, radius: target.radius, startDistance: target.d },
+        reached: reachedAt !== null,
+        finalGap,
+        minGapAll: minTrunkGap,
+      };
+      minTrunkGap = Math.min(trunkGapBefore, minTrunkGap);
+
+      // 4. Band: fixed heading mostly outward (45 deg off the outward normal, on the side away from
+      // the trunk), held until the boundary has been pressed for a few seconds.
+      const nb = M.corridorNearest(cam.position.x, cam.position.z);
+      const q = M.sampleCorridor(nb.u);
+      let ox = cam.position.x - q.x;
+      let oz = cam.position.z - q.z;
+      const ol = Math.hypot(ox, oz) || 1;
+      ox /= ol;
+      oz /= ol;
+      const tx = target.x - cam.position.x;
+      const tz = target.z - cam.position.z;
+      const c = Math.SQRT1_2;
+      const h1 = { x: c * ox - c * oz, z: c * ox + c * oz };
+      const h2 = { x: c * ox + c * oz, z: -c * ox + c * oz };
+      const h = h1.x * tx + h1.z * tz < h2.x * tx + h2.z * tz ? h1 : h2;
+      const headingYaw = Math.atan2(-h.x, -h.z);
+      maxBand = 0;
+      let pressedAt = null;
+      for (let i = 0; i < o.bandMaxS / dt; i++) {
+        steerTo(headingYaw);
+        frame();
+        if (pressedAt === null && M.corridorDistance(cam.position.x, cam.position.z) >= o.bandMinReach) pressedAt = i;
+        if (pressedAt !== null && i - pressedAt >= o.bandPressS / dt) break;
+      }
+      key('keyup', 'KeyW');
+      pointer('pointerup', ptr.x, ptr.y);
+      out.band = { maxDistance: maxBand, limit: bandHard, reached: pressedAt !== null, seconds: null };
+
+      // 5. Idle: no input. Manual mode holds, then after MANUAL_IDLE_S the rejoin eases back to the
+      // spline (`returning`), then the glide resumes (`auto`).
+      // The idle timer starts at the last input frame (the final steering drag, just above). The
+      // viewer first decelerates and the soft band push may draw it inward; the rejoin start is the
+      // first movement after at least 1 s of standing still.
+      const idleStart = t;
+      const idleFrames = Math.ceil((M.MANUAL_IDLE_S + o.idleExtraS) / dt);
+      let stillFrames = 0;
+      let firstMove = null;
+      let rejoined = null;
+      let maxRotReturn = 0;
+      let maxMoveReturn = 0;
+      let rollReturn = 0;
+      let i = 0;
+      for (; i < idleFrames; i++) {
+        frame();
+        maxRotReturn = Math.max(maxRotReturn, lastRotDeg);
+        maxMoveReturn = Math.max(maxMoveReturn, lastMove);
+        rollReturn = Math.max(rollReturn, Math.abs(angles().roll));
+        const p = cam.position;
+        if (firstMove === null) {
+          if (lastMove <= 1e-7 && lastRotDeg <= 1e-7) stillFrames++;
+          else if (stillFrames >= 1 / dt) firstMove = (t - idleStart) / 1000 - dt;
+          else stillFrames = 0;
+        }
+        if (firstMove !== null) {
+          const arc = M.nearestArc(spline, p.x, p.z);
+          const g = M.guardedPosition(spline, arc);
+          const off = Math.max(Math.hypot(g.x - p.x, g.z - p.z), Math.abs(g.y - p.y));
+          if (off <= o.onSplineTol) {
+            rejoined = { seconds: (t - idleStart) / 1000, arc, off };
+            break;
+          }
+        }
+      }
+      // Glide resumed: keeps moving along the guarded spline with the same caps.
+      let resumeOff = 0;
+      const resumeStart = cam.position.clone();
+      if (rejoined) {
+        for (let k = 0; k < o.resumeS / dt; k++) {
+          frame();
+          maxRotReturn = Math.max(maxRotReturn, lastRotDeg);
+          maxMoveReturn = Math.max(maxMoveReturn, lastMove);
+          rollReturn = Math.max(rollReturn, Math.abs(angles().roll));
+          const p = cam.position;
+          const g = M.guardedPosition(spline, M.nearestArc(spline, p.x, p.z));
+          resumeOff = Math.max(resumeOff, Math.hypot(g.x - p.x, g.z - p.z), Math.abs(g.y - p.y));
+        }
+      }
+      out.idle = {
+        idleS: M.MANUAL_IDLE_S,
+        firstMoveS: firstMove,
+        rejoined,
+        maxRotDeg: maxRotReturn,
+        capDeg,
+        maxFrameMove: maxMoveReturn,
+        roll: rollReturn,
+        resumeDisplacement: rejoined ? cam.position.distanceTo(resumeStart) : 0,
+        resumeOff,
+      };
+      app.stopLoop();
+      out.maxRoll = maxRoll;
+      out.minTrunkGap = minTrunkGap;
+      out.glError = glError;
+      out.obstacles = obstacles.length;
+      return out;
+    },
+    {
+      quality: WALK_QUALITY,
+      stepMs: WALK_STEP_MS,
+      forwardFrames: WALK_FORWARD_FRAMES,
+      stopFrames: WALK_STOP_FRAMES,
+      dragPx: WALK_DRAG_PX,
+      dragFrames: WALK_DRAG_FRAMES,
+      steerPxMax: WALK_STEER_PX_MAX,
+      trunkPressS: WALK_TRUNK_PRESS_S,
+      trunkReachTol: WALK_TRUNK_REACH_TOL,
+      bandMaxS: WALK_BAND_MAX_S,
+      bandPressS: WALK_BAND_PRESS_S,
+      bandMinReach: WALK_BAND_MIN_REACH,
+      idleExtraS: WALK_IDLE_EXTRA_S,
+      resumeS: WALK_RESUME_S,
+      onSplineTol: WALK_ON_SPLINE_TOL,
+      rotEpsDeg: WALK_ROT_EPS_DEG,
+    },
+  );
+}
+
+function reportManualWalk(r) {
+  const f = r.forward;
+  console.log(
+    `[walk/forward] displacement=${f.displacement.toFixed(3)} alongView=${f.along.toFixed(3)} dy=${f.dy.toFixed(3)} ` +
+      `holdDrift=${f.holdDrift.toExponential(2)} (manual mode holds still without input)`,
+  );
+  if (!(f.along >= WALK_MIN_FORWARD)) failures.push(`walk/forward: moved ${f.along.toFixed(3)} along the view, below ${WALK_MIN_FORWARD}`);
+  if (!(f.holdDrift <= WALK_STILL_MAX)) {
+    failures.push(`walk/forward: drifted ${f.holdDrift.toFixed(4)} without input (not in manual mode?)`);
+  }
+  console.log(`[walk/drag] yawChange=${r.drag.yawChange.toFixed(4)}rad roll=${r.drag.roll.toExponential(2)}rad`);
+  if (!(r.drag.yawChange >= WALK_MIN_DRAG_YAW)) {
+    failures.push(`walk/drag: yaw changed ${r.drag.yawChange.toFixed(4)} rad, expected >= ${WALK_MIN_DRAG_YAW} (turn left)`);
+  }
+  const tr = r.trunk;
+  console.log(
+    `[walk/trunk] target=(${tr.target.x.toFixed(2)}, ${tr.target.z.toFixed(2)}) radius=${tr.target.radius.toFixed(3)} ` +
+      `start=${tr.target.startDistance.toFixed(2)} reached=${tr.reached} finalGap=${tr.finalGap.toExponential(2)} ` +
+      `minGap(all ${r.obstacles} trunks, whole walk)=${r.minTrunkGap.toExponential(2)}`,
+  );
+  if (!tr.reached) failures.push('walk/trunk: never reached the target trunk');
+  if (!(r.minTrunkGap >= -1e-6)) failures.push(`walk/trunk: camera entered a trunk disc (gap ${r.minTrunkGap})`);
+  const b = r.band;
+  console.log(`[walk/band] maxCorridorDistance=${b.maxDistance.toFixed(3)}/${b.limit} reachedZone=${b.reached}`);
+  if (!b.reached) failures.push(`walk/band: never reached corridor distance ${WALK_BAND_MIN_REACH}`);
+  if (!(b.maxDistance <= b.limit)) failures.push(`walk/band: corridor distance ${b.maxDistance.toFixed(3)} exceeds ${b.limit}`);
+  const id = r.idle;
+  console.log(
+    `[walk/idle] firstMove=${id.firstMoveS === null ? 'never' : `${id.firstMoveS.toFixed(2)}s`} (idle ${id.idleS}s) ` +
+      `rejoined=${id.rejoined ? `${id.rejoined.seconds.toFixed(2)}s off=${id.rejoined.off.toExponential(2)}` : 'no'} ` +
+      `maxFrameRot=${id.maxRotDeg.toFixed(4)}/${id.capDeg.toFixed(4)}deg maxFrameMove=${id.maxFrameMove.toFixed(4)}/${WALK_MAX_FRAME_MOVE} ` +
+      `roll=${id.roll.toExponential(2)} resume: displacement=${id.resumeDisplacement.toFixed(3)} maxOff=${id.resumeOff.toExponential(2)}`,
+  );
+  if (id.firstMoveS === null || !(id.firstMoveS >= id.idleS - 0.5)) {
+    failures.push(`walk/idle: return started at ${id.firstMoveS}s, before the ${id.idleS}s idle timeout`);
+  }
+  if (!id.rejoined) failures.push('walk/idle: never returned to the spline');
+  if (!(id.maxRotDeg <= id.capDeg)) failures.push(`walk/idle: per-frame rotation ${id.maxRotDeg.toFixed(4)} deg exceeds ${id.capDeg.toFixed(4)}`);
+  if (!(id.maxFrameMove <= WALK_MAX_FRAME_MOVE)) failures.push(`walk/idle: position jump ${id.maxFrameMove.toFixed(4)} per frame`);
+  if (id.rejoined && !(id.resumeDisplacement >= WALK_RESUME_MIN)) {
+    failures.push(`walk/idle: glide did not resume (moved ${id.resumeDisplacement.toFixed(3)} in ${WALK_RESUME_S}s)`);
+  }
+  if (id.rejoined && !(id.resumeOff <= WALK_ON_SPLINE_TOL)) failures.push(`walk/idle: left the spline after the rejoin (${id.resumeOff})`);
+  console.log(`[walk] maxRoll=${r.maxRoll.toExponential(2)}rad`);
+  if (!(r.maxRoll <= GLIDE_MAX_ROLL_RAD)) failures.push(`walk: roll ${r.maxRoll.toExponential(2)} rad exceeds ${GLIDE_MAX_ROLL_RAD}`);
+  if (r.glError !== 0) failures.push(`walk: gl.getError() = 0x${r.glError.toString(16)}`);
+}
+
+/**
+ * Budget measurement (spec 05, Requirements 2.3-2.6). Runs inside one page.evaluate() with the
+ * loop stopped, so no rAF callback interleaves. A synthetic InstancedMesh of 6-triangle blades
+ * (castShadow on, opaque MeshStandardMaterial) is added to the real scene in front of the camera,
+ * so the shadow pass and, at High, the transmission pass repeat it like real foliage. Each frame
+ * is app.stepFrame() followed by a 1-pixel gl.readPixels(), which blocks until the GPU has
+ * finished the frame, so the wall time is CPU + GPU time. The mesh is removed and disposed after.
+ */
+async function measureBudget(page) {
+  return page.evaluate(
+    async (o) => {
+      const app = window.__app;
+      if (!app || !app.ready) throw new Error('window.__app is missing or not ready');
+      app.stopLoop();
+      const { renderer, scene, camera } = app;
+      const gl = renderer.getContext();
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const glInfo = {
+        version: gl.getParameter(gl.VERSION),
+        renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+        drawingBuffer: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+        pixelRatio: renderer.getPixelRatio(),
+      };
+
+      // The page bundles three; reach its classes through live scene objects (no second copy).
+      let instanced = null;
+      let stdMaterial = null;
+      scene.traverse((obj) => {
+        if (!instanced && obj.isInstancedMesh) instanced = obj;
+        const m = obj.material;
+        if (!stdMaterial && obj.isMesh && m && !Array.isArray(m) && m.type === 'MeshStandardMaterial') {
+          stdMaterial = m;
+        }
+      });
+      if (!instanced || !stdMaterial) throw new Error('budget: no InstancedMesh or MeshStandardMaterial in scene');
+      const InstancedMesh = instanced.constructor;
+      const BufferGeometry = instanced.geometry.constructor;
+      const BufferAttribute = Object.getPrototypeOf(instanced.instanceMatrix.constructor); // InstancedBufferAttribute's base
+      const Matrix4 = instanced.matrix.constructor;
+      const Vector3 = camera.position.constructor;
+      const MeshStandardMaterial = stdMaterial.constructor;
+
+      // One blade: 3 stacked tapered quads (8 vertices, 6 triangles), 0.12 wide and 0.9 tall.
+      const pos = [];
+      const levels = [0, 0.3, 0.6, 0.9];
+      const halfW = [0.06, 0.05, 0.035, 0.012];
+      for (let i = 0; i < levels.length; i++) pos.push(-halfW[i], levels[i], 0, halfW[i], levels[i], 0);
+      const index = [];
+      for (let i = 0; i < 3; i++) {
+        const a = 2 * i;
+        index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+      const geometry = new BufferGeometry();
+      geometry.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+      geometry.setIndex(index);
+      geometry.computeVertexNormals();
+      const material = new MeshStandardMaterial({ color: 0x5f8a3a, roughness: 0.9, side: 2 /* DoubleSide */ });
+      const capacity = Math.ceil(o.maxSynthetic / o.trisPerBlade);
+      const mesh = new InstancedMesh(geometry, material, capacity);
+      mesh.name = 'budget-synthetic-load';
+      mesh.frustumCulled = false;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+
+      // Scatter blades in the view frustum, 2-60 units ahead, at about ground level.
+      const pose = { position: camera.position.clone(), quaternion: camera.quaternion.clone() };
+      const fwd = camera.getWorldDirection(new Vector3());
+      const yaw0 = Math.atan2(fwd.x, fwd.z);
+      let seed = 0x9e3779b9;
+      const rnd = () => {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      const m4 = new Matrix4();
+      const halfFov = (40 * Math.PI) / 180;
+      for (let i = 0; i < capacity; i++) {
+        const d = 2 + 58 * Math.pow(rnd(), 0.7);
+        const a = yaw0 + (2 * rnd() - 1) * halfFov;
+        m4.makeRotationY(rnd() * Math.PI * 2);
+        m4.setPosition(
+          pose.position.x + Math.sin(a) * d,
+          pose.position.y - 1.7 + rnd() * 0.3,
+          pose.position.z + Math.cos(a) * d,
+        );
+        mesh.setMatrixAt(i, m4);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.count = 0;
+      scene.add(mesh);
+
+      const pixel = new Uint8Array(4);
+      let tMs = 10_000_000;
+      let glError = 0;
+      function frame() {
+        tMs += 1000 / 60;
+        app.stepFrame(tMs);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); // GPU sync point
+        const e = gl.getError();
+        if (e !== 0 && glError === 0) glError = e;
+      }
+      const pct = (sorted, p) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+      function measure(synthetic) {
+        mesh.count = Math.round(synthetic / o.trisPerBlade);
+        for (let i = 0; i < o.warmup; i++) frame();
+        const times = [];
+        for (let i = 0; i < o.frames; i++) {
+          const t0 = performance.now();
+          frame();
+          times.push(performance.now() - t0);
+        }
+        times.sort((x, y) => x - y);
+        const info = renderer.info.render;
+        const median = pct(times, 0.5);
+        const p95 = pct(times, 0.95);
+        return {
+          synthetic: mesh.count * o.trisPerBlade,
+          triangles: info.triangles,
+          drawCalls: info.calls,
+          median,
+          p95,
+          pass: p95 <= o.targetMs,
+        };
+      }
+
+      const results = {};
+      const baseline = {};
+      for (const q of o.qualities) {
+        app.setQuality(q);
+        mesh.count = 0;
+        camera.position.copy(pose.position);
+        camera.quaternion.copy(pose.quaternion);
+        camera.updateMatrixWorld();
+        const rows = [];
+        let lastPass = null;
+        let firstFail = null;
+        for (const s of o.steps) {
+          const r = measure(s);
+          rows.push(r);
+          if (r.pass) lastPass = r;
+          else {
+            firstFail = r;
+            break;
+          }
+        }
+        // Bisect between the last passing and the first failing load.
+        if (lastPass && firstFail) {
+          let lo = lastPass.synthetic;
+          let hi = firstFail.synthetic;
+          for (let i = 0; i < o.bisectIters; i++) {
+            const mid = Math.round((lo + hi) / 2 / o.trisPerBlade) * o.trisPerBlade;
+            if (mid <= lo || mid >= hi) break;
+            const r = measure(mid);
+            r.bisect = true;
+            rows.push(r);
+            if (r.pass) {
+              lo = mid;
+              lastPass = r;
+            } else hi = mid;
+          }
+        }
+        results[q] = { rows, sustained: lastPass, capped: firstFail === null, quality: app.getMetrics().quality };
+      }
+
+      // Remove the load and confirm the scene is back to its unloaded counts.
+      scene.remove(mesh);
+      mesh.dispose();
+      geometry.dispose();
+      material.dispose();
+      camera.position.copy(pose.position);
+      camera.quaternion.copy(pose.quaternion);
+      camera.updateMatrixWorld();
+      for (const q of o.qualities) {
+        app.setQuality(q);
+        frame();
+        const m = app.getMetrics();
+        baseline[q] = { triangles: m.triangles, drawCalls: m.drawCalls, quality: m.quality };
+      }
+      let leftover = false;
+      scene.traverse((obj) => {
+        if (obj.name === 'budget-synthetic-load') leftover = true;
+      });
+      return {
+        glInfo,
+        results,
+        baseline,
+        leftover,
+        glError,
+        transmissionResolutionScale: renderer.transmissionResolutionScale,
+        cameraPosition: [pose.position.x, pose.position.y, pose.position.z],
+      };
+    },
+    {
+      qualities: QUALITIES,
+      steps: BUDGET_STEPS,
+      maxSynthetic: BUDGET_MAX_SYNTHETIC,
+      trisPerBlade: BUDGET_TRIS_PER_BLADE,
+      bisectIters: BUDGET_BISECT_ITERS,
+      warmup: BUDGET_WARMUP_FRAMES,
+      frames: BUDGET_TIMED_FRAMES,
+      targetMs: BUDGET_TARGET_MS,
+    },
+  );
+}
+
+/** Prints the budget report, writes tmp/budget.log, and records failures for broken runs. */
+function reportBudget(r) {
+  const lines = [];
+  const log = (s) => {
+    lines.push(s);
+    console.log(s);
+  };
+  const fmt = (n) => n.toLocaleString('en-US');
+  log(`verify-webgl --budget (spec 05, Task 1.1) ${new Date().toISOString()}`);
+  log(`WebGL: ${r.glInfo.version} | ${r.glInfo.renderer}`);
+  log(
+    `Dev machine: ${BUDGET_DEV_MACHINE}; viewport ${BUDGET_VIEWPORT.width}x${BUDGET_VIEWPORT.height} CSS px, ` +
+      `deviceScaleFactor ${BUDGET_DPR}, renderer pixelRatio ${r.glInfo.pixelRatio}, drawing buffer ` +
+      `${r.glInfo.drawingBuffer.join('x')}; camera at (${r.cameraPosition.map((v) => v.toFixed(2)).join(', ')})`,
+  );
+  log('');
+  log('Method:');
+  log(`  - Synthetic load: one InstancedMesh of ${BUDGET_TRIS_PER_BLADE}-triangle grass-like blades (opaque`);
+  log('    MeshStandardMaterial, DoubleSide, castShadow + receiveShadow) added to the real scene, scattered');
+  log('    2-60 units ahead of the camera inside the view; removed and disposed after the run.');
+  log('  - Each frame = app.stepFrame(t) (scene update + renderer.render, incl. shadow and transmission');
+  log('    passes) + a 1-px gl.readPixels() that blocks until the GPU finishes, timed with performance.now().');
+  log(`  - ${BUDGET_WARMUP_FRAMES} warm-up + ${BUDGET_TIMED_FRAMES} timed frames per load; median and p95 reported.`);
+  log(
+    `  - Pass rule: p95 <= ${BUDGET_TARGET_MS.toFixed(2)} ms (60 fps with 40 % headroom = 0.6 x 16.67 ms). ` +
+      `Escalating steps, then ${BUDGET_BISECT_ITERS} bisection steps between the last pass and the first fail.`,
+  );
+  log('  - "triangles" is renderer.info.render.triangles for the whole frame (what the budgets measure);');
+  log('    "synthetic" is the submitted synthetic geometry, repeated by the shadow and transmission passes.');
+  log('Caveats:');
+  log('  - Headless Chromium (ANGLE Metal on the real GPU); readPixels sync removes CPU/GPU overlap and adds an');
+  log('    IPC round trip, and compositing/present is not timed, so results are conservative but not vsync fps.');
+  log('  - performance.now() is coarsened (~0.1 ms) without cross-origin isolation.');
+  log('  - Synthetic blades are small and opaque; real alpha-tested canopy cards cost more fill per triangle.');
+  log('  - One machine, one camera pose, one run; thermal state and background load are uncontrolled.');
+  log('');
+  for (const q of QUALITIES) {
+    const res = r.results[q];
+    log(`[budget/${q}] resolved=${res.quality}`);
+    log('  synthetic    triangles  draws  median ms   p95 ms  result');
+    for (const row of res.rows) {
+      log(
+        `  ${fmt(row.synthetic).padStart(9)}  ${fmt(row.triangles).padStart(11)}  ${String(row.drawCalls).padStart(5)}  ` +
+          `${row.median.toFixed(2).padStart(9)}  ${row.p95.toFixed(2).padStart(7)}  ${row.pass ? 'pass' : 'FAIL'}` +
+          (row.bisect ? ' (bisect)' : ''),
+      );
+    }
+    if (res.quality !== q) failures.push(`budget/${q}: resolved quality ${res.quality}`);
+  }
+  log('');
+  log(`Current scene (no synthetic load), enforced budgets unchanged (Requirement 2.5):`);
+  for (const q of QUALITIES) {
+    const b = r.baseline[q];
+    log(
+      `  ${q}: triangles=${fmt(b.triangles)}/${fmt(TRIANGLE_BUDGET[q])} drawCalls=${b.drawCalls}/${DRAW_CALL_BUDGET[q]}`,
+    );
+  }
+  log(`  renderer.transmissionResolutionScale=${r.transmissionResolutionScale}`);
+  log('');
+  log(`Sustainable load and proposed shipped budget (sustained / ${BUDGET_SAFETY_FACTOR} for weaker devices; NOT applied):`);
+  for (const q of QUALITIES) {
+    const res = r.results[q];
+    if (!res.sustained) {
+      log(`  ${q}: even the unloaded scene misses ${BUDGET_TARGET_MS.toFixed(2)} ms p95; no budget proposed`);
+      continue;
+    }
+    const s = res.sustained.triangles;
+    const proposed = Math.floor(s / BUDGET_SAFETY_FACTOR / 10_000) * 10_000;
+    log(
+      `  ${q}: sustained ${res.capped ? '>= ' : ''}${fmt(s)} triangles/frame ` +
+        `(p95 ${res.sustained.p95.toFixed(2)} ms, ${fmt(res.sustained.synthetic)} synthetic)` +
+        `${res.capped ? ' [hit the synthetic cap; real limit is higher]' : ''}; ` +
+        `proposed ${fmt(proposed)} (current ${fmt(TRIANGLE_BUDGET[q])})`,
+    );
+  }
+  log('');
+  for (const l of TRANSMISSION_FINDING) log(l);
+
+  if (r.glError !== 0) failures.push(`budget: gl.getError() = 0x${r.glError.toString(16)}`);
+  if (r.leftover) failures.push('budget: synthetic load mesh still in the scene');
+  for (const q of QUALITIES) {
+    const before = r.results[q].rows[0];
+    const after = r.baseline[q];
+    if (before.triangles !== after.triangles || before.drawCalls !== after.drawCalls) {
+      failures.push(
+        `budget/${q}: counts after removing the load (${after.triangles}, ${after.drawCalls}) differ from the ` +
+          `unloaded run (${before.triangles}, ${before.drawCalls})`,
+      );
+    }
+  }
+  mkdirSync(dirname(BUDGET_LOG), { recursive: true });
+  writeFileSync(BUDGET_LOG, `${lines.join('\n')}\n`);
+  console.log(`-> ${BUDGET_LOG.slice(ROOT.length + 1)}`);
+}
+
 const html = readFileSync(DIST_HTML);
 const server = createServer((req, res) => {
   if (req.url === '/' || req.url === '/index.html') {
@@ -276,7 +1189,11 @@ const browser = await chromium.launch({
 
 let exitCode = 1;
 try {
-  const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+  const page = await browser.newPage(
+    BUDGET_MODE
+      ? { viewport: BUDGET_VIEWPORT, deviceScaleFactor: BUDGET_DPR }
+      : { viewport: VIEWPORT, deviceScaleFactor: 1 },
+  );
   page.on('console', (msg) => {
     const type = msg.type();
     const text = msg.text();
@@ -295,190 +1212,201 @@ try {
   await page.goto(url, { waitUntil: 'load' });
   await page.waitForSelector('#loading.ready', { state: 'attached', timeout: READY_TIMEOUT_MS });
 
-  const result = await page.evaluate(
-    async ({ viewpoints, qualities }) => {
-      const app = window.__app;
-      if (!app || !app.ready) throw new Error('window.__app is missing or not ready');
-      app.stopLoop();
-      const gl = app.renderer.getContext();
-      const glInfo = {
-        version: gl.getParameter(gl.VERSION),
-        renderer: (() => {
-          const ext = gl.getExtension('WEBGL_debug_renderer_info');
-          return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-        })(),
-      };
-      const cam = app.camera;
-      const bootPos = cam.position.clone();
-      const bootQuat = cam.quaternion.clone();
+  if (BUDGET_MODE) {
+    reportBudget(await measureBudget(page));
+    exitCode = failures.length === 0 ? 0 : 1;
+  } else {
+    const result = await page.evaluate(
+      async ({ viewpoints, qualities }) => {
+        const app = window.__app;
+        if (!app || !app.ready) throw new Error('window.__app is missing or not ready');
+        app.stopLoop();
+        const gl = app.renderer.getContext();
+        const glInfo = {
+          version: gl.getParameter(gl.VERSION),
+          renderer: (() => {
+            const ext = gl.getExtension('WEBGL_debug_renderer_info');
+            return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+          })(),
+        };
+        const cam = app.camera;
+        const bootPos = cam.position.clone();
+        const bootQuat = cam.quaternion.clone();
 
-      /** Decodes a JPEG data URL and returns the luminance mean and standard deviation. */
-      async function lumaStats(dataUrl) {
-        const img = new Image();
-        img.src = dataUrl;
-        await img.decode();
-        const w = 240;
-        const h = Math.max(1, Math.round((img.height / img.width) * w));
-        const c = document.createElement('canvas');
-        c.width = w;
-        c.height = h;
-        const ctx = c.getContext('2d', { willReadFrequently: true });
-        ctx.drawImage(img, 0, 0, w, h);
-        const px = ctx.getImageData(0, 0, w, h).data;
-        let sum = 0;
-        let sumSq = 0;
-        const n = w * h;
-        for (let i = 0; i < px.length; i += 4) {
-          const y = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
-          sum += y;
-          sumSq += y * y;
+        /** Decodes a JPEG data URL and returns the luminance mean and standard deviation. */
+        async function lumaStats(dataUrl) {
+          const img = new Image();
+          img.src = dataUrl;
+          await img.decode();
+          const w = 240;
+          const h = Math.max(1, Math.round((img.height / img.width) * w));
+          const c = document.createElement('canvas');
+          c.width = w;
+          c.height = h;
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0, w, h);
+          const px = ctx.getImageData(0, 0, w, h).data;
+          let sum = 0;
+          let sumSq = 0;
+          const n = w * h;
+          for (let i = 0; i < px.length; i += 4) {
+            const y = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+            sum += y;
+            sumSq += y * y;
+          }
+          const mean = sum / n;
+          let fractalD = null;
+          try {
+            fractalD = fractalDimension(px, w, h);
+          } catch {
+            fractalD = null; // the report is informational and never fails the run
+          }
+          return { mean, stddev: Math.sqrt(Math.max(0, sumSq / n - mean * mean)), fractalD };
         }
-        const mean = sum / n;
-        let fractalD = null;
-        try {
-          fractalD = fractalDimension(px, w, h);
-        } catch {
-          fractalD = null; // the report is informational and never fails the run
-        }
-        return { mean, stddev: Math.sqrt(Math.max(0, sumSq / n - mean * mean)), fractalD };
-      }
 
-      /**
-       * Box-counting fractal dimension estimate (spec 02, Requirement 13.4, non-blocking).
-       * Sobel gradient magnitude of the luma image, edges = magnitude above the 80th
-       * percentile, box counts at 2, 4, 8, 16, 32 px, D = least-squares slope of
-       * log N against log(1 / size). Returns null when the estimate is undefined.
-       */
-      function fractalDimension(px, w, h) {
-        const luma = new Float32Array(w * h);
-        for (let i = 0, j = 0; j < luma.length; i += 4, j++) {
-          luma[j] = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
-        }
-        const mag = new Float32Array(w * h);
-        for (let y = 1; y < h - 1; y++) {
-          for (let x = 1; x < w - 1; x++) {
-            const i = y * w + x;
-            const tl = luma[i - w - 1], tc = luma[i - w], tr = luma[i - w + 1];
-            const ml = luma[i - 1], mr = luma[i + 1];
-            const bl = luma[i + w - 1], bc = luma[i + w], br = luma[i + w + 1];
-            const gx = tr + 2 * mr + br - tl - 2 * ml - bl;
-            const gy = bl + 2 * bc + br - tl - 2 * tc - tr;
-            mag[i] = Math.hypot(gx, gy);
+        /**
+         * Box-counting fractal dimension estimate (spec 02, Requirement 13.4, non-blocking).
+         * Sobel gradient magnitude of the luma image, edges = magnitude above the 80th
+         * percentile, box counts at 2, 4, 8, 16, 32 px, D = least-squares slope of
+         * log N against log(1 / size). Returns null when the estimate is undefined.
+         */
+        function fractalDimension(px, w, h) {
+          const luma = new Float32Array(w * h);
+          for (let i = 0, j = 0; j < luma.length; i += 4, j++) {
+            luma[j] = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
           }
-        }
-        const sorted = Float32Array.from(mag).sort();
-        const threshold = sorted[Math.min(sorted.length - 1, Math.floor(0.8 * sorted.length))];
-        const edge = new Uint8Array(w * h);
-        let edgeCount = 0;
-        for (let i = 0; i < mag.length; i++) {
-          if (mag[i] > threshold) {
-            edge[i] = 1;
-            edgeCount++;
-          }
-        }
-        if (edgeCount === 0) return null;
-        const xs = [];
-        const ys = [];
-        for (const size of [2, 4, 8, 16, 32]) {
-          const bw = Math.ceil(w / size);
-          const occupied = new Uint8Array(bw * Math.ceil(h / size));
-          let count = 0;
-          for (let y = 0; y < h; y++) {
-            for (let x = 0; x < w; x++) {
-              if (!edge[y * w + x]) continue;
-              const b = Math.floor(y / size) * bw + Math.floor(x / size);
-              if (!occupied[b]) {
-                occupied[b] = 1;
-                count++;
-              }
+          const mag = new Float32Array(w * h);
+          for (let y = 1; y < h - 1; y++) {
+            for (let x = 1; x < w - 1; x++) {
+              const i = y * w + x;
+              const tl = luma[i - w - 1], tc = luma[i - w], tr = luma[i - w + 1];
+              const ml = luma[i - 1], mr = luma[i + 1];
+              const bl = luma[i + w - 1], bc = luma[i + w], br = luma[i + w + 1];
+              const gx = tr + 2 * mr + br - tl - 2 * ml - bl;
+              const gy = bl + 2 * bc + br - tl - 2 * tc - tr;
+              mag[i] = Math.hypot(gx, gy);
             }
           }
-          xs.push(Math.log(1 / size));
-          ys.push(Math.log(count));
-        }
-        const k = xs.length;
-        const mx = xs.reduce((a, b) => a + b, 0) / k;
-        const my = ys.reduce((a, b) => a + b, 0) / k;
-        let num = 0;
-        let den = 0;
-        for (let i = 0; i < k; i++) {
-          num += (xs[i] - mx) * (ys[i] - my);
-          den += (xs[i] - mx) ** 2;
-        }
-        const d = num / den;
-        return Number.isFinite(d) ? d : null;
-      }
-
-      const shots = [];
-      for (const q of qualities) {
-        app.setQuality(q);
-        for (const vp of viewpoints) {
-          if (vp.position) {
-            cam.position.set(...vp.position);
-            cam.lookAt(...vp.target);
-          } else {
-            cam.position.copy(bootPos);
-            cam.quaternion.copy(bootQuat);
+          const sorted = Float32Array.from(mag).sort();
+          const threshold = sorted[Math.min(sorted.length - 1, Math.floor(0.8 * sorted.length))];
+          const edge = new Uint8Array(w * h);
+          let edgeCount = 0;
+          for (let i = 0; i < mag.length; i++) {
+            if (mag[i] > threshold) {
+              edge[i] = 1;
+              edgeCount++;
+            }
           }
-          cam.updateMatrixWorld();
-          app.stepFrame(vp.t);
-          // Capture in the same task as the render, before the drawing buffer is cleared.
-          const dataUrl = app.renderer.domElement.toDataURL('image/jpeg', 0.85);
-          const m = app.getMetrics();
-          const glError = gl.getError();
-          shots.push({
-            quality: q,
-            resolved: m.quality,
-            name: vp.name,
-            drawCalls: m.drawCalls,
-            triangles: m.triangles,
-            frame: m.frame,
-            glError,
-            ...(await lumaStats(dataUrl)),
-            dataUrl,
-          });
+          if (edgeCount === 0) return null;
+          const xs = [];
+          const ys = [];
+          for (const size of [2, 4, 8, 16, 32]) {
+            const bw = Math.ceil(w / size);
+            const occupied = new Uint8Array(bw * Math.ceil(h / size));
+            let count = 0;
+            for (let y = 0; y < h; y++) {
+              for (let x = 0; x < w; x++) {
+                if (!edge[y * w + x]) continue;
+                const b = Math.floor(y / size) * bw + Math.floor(x / size);
+                if (!occupied[b]) {
+                  occupied[b] = 1;
+                  count++;
+                }
+              }
+            }
+            xs.push(Math.log(1 / size));
+            ys.push(Math.log(count));
+          }
+          const k = xs.length;
+          const mx = xs.reduce((a, b) => a + b, 0) / k;
+          const my = ys.reduce((a, b) => a + b, 0) / k;
+          let num = 0;
+          let den = 0;
+          for (let i = 0; i < k; i++) {
+            num += (xs[i] - mx) * (ys[i] - my);
+            den += (xs[i] - mx) ** 2;
+          }
+          const d = num / den;
+          return Number.isFinite(d) ? d : null;
         }
-      }
-      return { glInfo, shots };
-    },
-    { viewpoints: VIEWPOINTS, qualities: QUALITIES },
-  );
 
-  mkdirSync(SHOTS_DIR, { recursive: true });
-  console.log(`WebGL: ${result.glInfo.version} | ${result.glInfo.renderer}`);
-  for (const s of result.shots) {
-    const file = resolve(SHOTS_DIR, `${s.quality}-${s.name}.jpg`);
-    writeFileSync(file, Buffer.from(s.dataUrl.split(',')[1] ?? '', 'base64'));
-    const callBudget = DRAW_CALL_BUDGET[s.quality];
-    const triBudget = TRIANGLE_BUDGET[s.quality];
-    console.log(
-      `[${s.quality}/${s.name}] resolved=${s.resolved} drawCalls=${s.drawCalls}/${callBudget} ` +
-        `triangles=${s.triangles}/${triBudget} luma mean=${s.mean.toFixed(1)} stddev=${s.stddev.toFixed(2)} ` +
-        `frame=${s.frame} -> tmp/shots/${s.quality}-${s.name}.jpg`,
+        const shots = [];
+        for (const q of qualities) {
+          app.setQuality(q);
+          for (const vp of viewpoints) {
+            if (vp.position) {
+              cam.position.set(...vp.position);
+              cam.lookAt(...vp.target);
+            } else {
+              cam.position.copy(bootPos);
+              cam.quaternion.copy(bootQuat);
+            }
+            cam.updateMatrixWorld();
+            app.stepFrame(vp.t);
+            // Capture in the same task as the render, before the drawing buffer is cleared.
+            const dataUrl = app.renderer.domElement.toDataURL('image/jpeg', 0.85);
+            const m = app.getMetrics();
+            const glError = gl.getError();
+            shots.push({
+              quality: q,
+              resolved: m.quality,
+              name: vp.name,
+              drawCalls: m.drawCalls,
+              triangles: m.triangles,
+              frame: m.frame,
+              glError,
+              ...(await lumaStats(dataUrl)),
+              dataUrl,
+            });
+          }
+        }
+        return { glInfo, shots };
+      },
+      { viewpoints: VIEWPOINTS, qualities: QUALITIES },
     );
-    // Non-blocking fractal report (Requirement 13.4): printed only, never a failure.
-    const d = typeof s.fractalD === 'number' && Number.isFinite(s.fractalD) ? s.fractalD : null;
-    console.log(
-      `[${s.quality}/${s.name}] ` +
-        (d === null
-          ? 'D=n/a'
-          : `D=${d.toFixed(2)} (target 1.3-1.5: ${d >= 1.3 && d <= 1.5 ? 'in band' : 'out of band'})`),
-    );
-    if (s.resolved !== s.quality) failures.push(`${s.quality}/${s.name}: resolved quality ${s.resolved}`);
-    if (s.glError !== 0) failures.push(`${s.quality}/${s.name}: gl.getError() = 0x${s.glError.toString(16)}`);
-    if (!(s.stddev >= MIN_LUMA_STDDEV)) {
-      failures.push(`${s.quality}/${s.name}: near-zero pixel variance (stddev ${s.stddev.toFixed(2)})`);
+
+    mkdirSync(SHOTS_DIR, { recursive: true });
+    console.log(`WebGL: ${result.glInfo.version} | ${result.glInfo.renderer}`);
+    for (const s of result.shots) {
+      const file = resolve(SHOTS_DIR, `${s.quality}-${s.name}.jpg`);
+      writeFileSync(file, Buffer.from(s.dataUrl.split(',')[1] ?? '', 'base64'));
+      const callBudget = DRAW_CALL_BUDGET[s.quality];
+      const triBudget = TRIANGLE_BUDGET[s.quality];
+      console.log(
+        `[${s.quality}/${s.name}] resolved=${s.resolved} drawCalls=${s.drawCalls}/${callBudget} ` +
+          `triangles=${s.triangles}/${triBudget} luma mean=${s.mean.toFixed(1)} stddev=${s.stddev.toFixed(2)} ` +
+          `frame=${s.frame} -> tmp/shots/${s.quality}-${s.name}.jpg`,
+      );
+      // Non-blocking fractal report (Requirement 13.4): printed only, never a failure.
+      const d = typeof s.fractalD === 'number' && Number.isFinite(s.fractalD) ? s.fractalD : null;
+      console.log(
+        `[${s.quality}/${s.name}] ` +
+          (d === null
+            ? 'D=n/a'
+            : `D=${d.toFixed(2)} (target 1.3-1.5: ${d >= 1.3 && d <= 1.5 ? 'in band' : 'out of band'})`),
+      );
+      if (s.resolved !== s.quality) failures.push(`${s.quality}/${s.name}: resolved quality ${s.resolved}`);
+      if (s.glError !== 0) failures.push(`${s.quality}/${s.name}: gl.getError() = 0x${s.glError.toString(16)}`);
+      if (!(s.stddev >= MIN_LUMA_STDDEV)) {
+        failures.push(`${s.quality}/${s.name}: near-zero pixel variance (stddev ${s.stddev.toFixed(2)})`);
+      }
+      if (!(s.drawCalls > 0) || !(s.triangles > 0)) failures.push(`${s.quality}/${s.name}: nothing drawn`);
+      if (!(s.drawCalls <= callBudget)) {
+        failures.push(`${s.quality}/${s.name}: ${s.drawCalls} draw calls exceed budget ${callBudget}`);
+      }
+      if (!(s.triangles <= triBudget)) {
+        failures.push(`${s.quality}/${s.name}: ${s.triangles} triangles exceed budget ${triBudget}`);
+      }
     }
-    if (!(s.drawCalls > 0) || !(s.triangles > 0)) failures.push(`${s.quality}/${s.name}: nothing drawn`);
-    if (!(s.drawCalls <= callBudget)) {
-      failures.push(`${s.quality}/${s.name}: ${s.drawCalls} draw calls exceed budget ${callBudget}`);
-    }
-    if (!(s.triangles <= triBudget)) {
-      failures.push(`${s.quality}/${s.name}: ${s.triangles} triangles exceed budget ${triBudget}`);
-    }
+    await runGlideChecks(page);
+    // Spec 05: inject the pure math bundle (inline script, no request), then coverage and walk.
+    const mathCode = await bundleMath();
+    await page.addScriptTag({ content: mathCode });
+    console.log(`[bundle] src/math IIFE (window.__lnMath): ${mathCode.length} bytes`);
+    reportCoverage(await captureCoverage(page));
+    reportManualWalk(await runManualWalk(page));
+    exitCode = failures.length === 0 ? 0 : 1;
   }
-  await runGlideChecks(page);
-  exitCode = failures.length === 0 ? 0 : 1;
 } catch (err) {
   failures.push(`script error: ${err instanceof Error ? err.message : String(err)}`);
 } finally {
@@ -487,9 +1415,9 @@ try {
 }
 
 if (failures.length > 0) {
-  console.error(`verify-webgl FAILED (${failures.length}):`);
+  console.error(`verify-webgl${BUDGET_MODE ? ' --budget' : ''} FAILED (${failures.length}):`);
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
-console.log('verify-webgl OK');
+console.log(`verify-webgl${BUDGET_MODE ? ' --budget' : ''} OK`);
 process.exit(exitCode);
